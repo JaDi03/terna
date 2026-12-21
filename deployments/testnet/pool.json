@@ -1,0 +1,19 @@
+{
+  "spp": {
+    "repo": "https://github.com/NethermindEth/stellar-private-payments.git",
+    "commit": "111c8d2fd35bcd1f5e5fec667903a66ea17cfd34"
+  },
+  "asset": {
+    "code": "USDC",
+    "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+    "source": "https://developers.circle.com/stablecoins/usdc-contract-addresses"
+  },
+  "policy": "allowlist",
+  "gvkMode": "gvk-traceable",
+  "fee": "0",
+  "minDeposit": "10000000",
+  "maxDeposit": "100000000000",
+  "aspLevels": 10,
+  "poolLevels": 20,
+  "kdfDomain": "Terna"
+}
