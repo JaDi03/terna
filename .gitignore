@@ -1,0 +1,22 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+target/
+*.wasm
+
+# coverage
+coverage/
+
+# env
+.env
+.env.*
+!.env.example
+
+# logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
