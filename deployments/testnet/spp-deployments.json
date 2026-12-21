@@ -1,0 +1,40 @@
+{
+  "network": "testnet",
+  "kdf_domain": "Terna",
+  "deployer": "GBQLWYYJU24JG67R5SE5ZFZTGZFAWB4GQM6KND77KF3UWCQLGGGVUPJ5",
+  "admin": "GBQLWYYJU24JG67R5SE5ZFZTGZFAWB4GQM6KND77KF3UWCQLGGGVUPJ5",
+  "asp_membership": "CDLVOTGVHM6RZVRVLYKOKPFUWWTU3YIPUCZ54TX7GTP2CXO2UQQBEIAQ",
+  "added_asp_memberships": [],
+  "asp_non_membership": "CCFIZBLO7XDBZCFDQKQHEZOD46VKIYRZCFHVSLVKTOARHSNCWCMHRO26",
+  "asp_membership_wasm_hash": "85ba6debc11f995f3ffec20cfbc888d329bb24d6831f960eeaee4054e8d5c1c3",
+  "asp_non_membership_wasm_hash": "83684e53be636ed754b96dc69dc079cf7f06c6d40236f23e26e9275d0c5583d1",
+  "verifiers": {
+    "A_gvk_T": "CAWQVFTDHZBWLTEPI7L3ZJ6URVUEKFSB6SPU4HPP4NBO3UD6XNL7JYHH"
+  },
+  "public_key_registry": "CBZZNHFIEHMGS2KNZEO3VK5QDOUAU2YEF5TGDTTEHKL2IJUXPQM6TFCR",
+  "public_key_registry_verifier": "CBMR66HZ56MCR5IW5DJCNU4HWM3EICQCMDT6RKVJAF46P5TEKHFHDJDP",
+  "public_key_registry_verifier_wasm_hash": "fbcb6294273ae9f9b4dab7560a316acade479790838a1a97758ca55286eacf6d",
+  "pools": [
+    {
+      "poolContractId": "CCAB677NHZ74IVNN4TOQPQDSAO4QEA5G35XEHRNNZA2EXR7AGXNBP5TM",
+      "tokenContractId": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "deploymentLedger": 6368973,
+      "enabled": true,
+      "policyFlags": [
+        "allowlist"
+      ],
+      "asset": {
+        "kind": "classic",
+        "code": "USDC",
+        "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"
+      },
+      "gvkMode": "traceable",
+      "gvkAuthorityPubKey": {
+        "x": "0x22efd8ee1084f7ccbf29bc60a44c96051ff1a455aa546f6d4e25b176e7f72615",
+        "y": "0x02bf85e8a7dd37652a39fb73a598db42be5d8031d4ee28da4fb12198472a4a25"
+      }
+    }
+  ],
+  "rpcUrl": "https://soroban-testnet.stellar.org/",
+  "networkPassphrase": "Test SDF Network ; September 2015"
+}
