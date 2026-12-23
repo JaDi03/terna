@@ -9,6 +9,7 @@ import { openBids } from "./open-bids.ts";
 import { joinNotes, PoolError, type Payment, type PoolProof, type PoolWallet } from "./private-pool.ts";
 import type { BidView, RfqReader, RfqView } from "./rfq.ts";
 import { returnedNotes, type SignedStray } from "./stray.ts";
+import { agreedBids, WitnessError } from "./witness.ts";
 
 export type SettleStage = "proving" | CallStage;
 
@@ -63,17 +64,19 @@ export class Settler {
   }
 
   /**
-   * Pays the winner exactly what it offered. Returns its transaction, or null if only the payment
+   * Pays the winner exactly what it offered, which has to be what is `shown` on screen. The proof alone moves the
+   * money, so everything in it is settled before it is made. Returns its transaction, or null if only the payment
    * was found: on the RFQ, or in the pool when its proof got there without the contract.
    */
   async pay(
     keys: CompanyKeys,
     wallet: PoolWallet,
     rfqId: number,
+    shown: { supplier: string; price: bigint },
     onStage: (stage: SettleStage) => void,
   ): Promise<string | null> {
     onStage("proving");
-    const [rfq, bids] = await Promise.all([this.#reader.rfq(rfqId), this.#reader.bids(rfqId)]);
+    const { rfq, bids } = await agreedBids(this.#reader, rfqId);
     if (rfq.phase === "paid") return null;
     const { winner } = rfq;
     if (rfq.phase !== "awarded" || winner === null) throw new SettleError("not-payable");
@@ -82,6 +85,7 @@ export class Settler {
     const [opened] = await openBids(this.#network, rfq, winning, [winner], keys.encryptionSeed);
     if (!opened?.secret || opened.standing !== "valid") throw new SettleError("cannot-open");
     const { price, noteKey, blinding, noteEncryptionKey } = opened.secret;
+    if (winner !== shown.supplier || price !== shown.price) throw new WitnessError();
 
     const account = await keys.throwawayAccount("buy", rfq.requestHash);
     await joinNotes(this.#caller, this.#network, account, wallet, price);

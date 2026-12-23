@@ -79,6 +79,8 @@ describe("paying the winner", () => {
   let rfq: RfqView;
   let bid: BidView;
   let answers: CallResult[];
+  /** What the first node says that is not true. */
+  let lie: { rfq?: Partial<RfqView>; bid?: BidView };
   const provePayment = vi.fn<PoolWallet["provePayment"]>();
   const wasPaid = vi.fn<PoolWallet["wasPaid"]>();
   const addNote = vi.fn<PoolWallet["addNote"]>();
@@ -89,7 +91,11 @@ describe("paying the winner", () => {
   const wallet = { noteEncryptionKey: ownNotice, provePayment, wasPaid, addNote, proveJoin } as unknown as PoolWallet;
   const settler = new Settler(
     testnet,
-    { rfq: () => Promise.resolve(rfq), bids: () => Promise.resolve([bid]) } as unknown as RfqReader,
+    {
+      rfq: () => Promise.resolve({ ...rfq, ...lie.rfq }),
+      bids: () => Promise.resolve([lie.bid ?? bid]),
+      witnesses: [{ rfq: () => Promise.resolve(rfq), bids: () => Promise.resolve([bid]) }],
+    } as unknown as RfqReader,
     { call } as unknown as ContractCaller,
   );
 
@@ -122,6 +128,7 @@ describe("paying the winner", () => {
 
   beforeEach(() => {
     rfq = { ...rfq, phase: "awarded" };
+    lie = {};
     answers = [{ status: "confirmed", transaction: "tx" }];
     provePayment.mockReset().mockResolvedValue(proof);
     wasPaid.mockReset().mockResolvedValue(false);
@@ -129,7 +136,24 @@ describe("paying the winner", () => {
     proveJoin.mockReset().mockResolvedValue(null);
     call.mockReset().mockImplementation(() => Promise.resolve(answers.shift() ?? { status: "unknown" }));
   });
-  const pay = () => settler.pay(buyer, wallet, 9, () => undefined);
+  const shown = () => ({ supplier: companyId(winner), price: secret.price });
+  const pay = (seen = shown()) => settler.pay(buyer, wallet, 9, seen, () => undefined);
+
+  it("makes no proof for a winner, a quote or a price that only one node gives", async () => {
+    const forged = { ...secret, price: 900_000_000n, noteKey: 666n };
+    const readers = [rfq.buyerEncryptionKey, testnet.auditorEncryptionKey, await encryptionKeyOf(winner.encryptionSeed)];
+    const envelope = await sealBid(forged, readers, bidContext(testnet.rfqContract, 9, bid.supplier), rfq.drandRound, winner.encryptionSeed);
+    const commitment = `0x${noteCommitment(forged.price, forged.noteKey, forged.blinding).toString(16)}`;
+    lie = { bid: { ...bid, envelope, commitment } };
+    await expect(pay()).rejects.toThrow("second node");
+    lie = { rfq: { winner: "ee".repeat(32) } };
+    await expect(pay()).rejects.toThrow("second node");
+    lie = {};
+    await expect(pay({ ...shown(), price: 1n })).rejects.toThrow("second node");
+    await expect(pay({ ...shown(), supplier: "ee".repeat(32) })).rejects.toThrow("second node");
+    expect(proveJoin).not.toHaveBeenCalled();
+    expect(provePayment).not.toHaveBeenCalled();
+  });
 
   it("pays exactly the note the winner committed to, from the buyer's account of this RFQ", async () => {
     expect(await pay()).toBe("tx");

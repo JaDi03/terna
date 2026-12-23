@@ -23,6 +23,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test:client
       - run: pnpm test:server
+      - run: pnpm test:web
+      - run: pnpm build
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bc jq
       - run: pnpm test:scripts
 

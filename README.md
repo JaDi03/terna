@@ -2,22 +2,69 @@
 
 Sealed-bid procurement for businesses on Stellar. A buyer asks approved suppliers for quotes, every
 quote stays sealed until the deadline and private after it, the buyer pays the winner in USDC
-without exposing the amount, and an auditor can check that the lowest valid quote won and was paid
-in full.
+without exposing the amount, and the chain checks that the winner has the lowest quote the buyer did
+not mark invalid, and that it was paid in full. An auditor sees everything, checks every invalid mark
+and signs a report.
 
 ## Status
 
 Work in progress. The private USDC pool and the RFQ contract are deployed on Testnet (contract IDs in
 `deployments/testnet/spp-deployments.json` and `deployments/testnet/rfq.json`), with the circuit that proves each
-award. The client library (`packages/client`) holds what the app will do with them: a company's keys, sealed
-quotes, awards, private payments and withdrawals, and the auditor's checks, verdicts and signatures. The server
-(`apps/server`) opens the accounts and pays the network fees, so a company needs no wallet and no XLM. It
+award. Each part is added with its own change, and this README is updated with it. What works today, in the web app
+(`apps/web`):
+
+- **Anyone** sees the RFQs on the Testnet contract, and what the public can know of each one. A signed-in company sees
+  first those it created or is invited to.
+- **A company** signs in with a passkey, moves USDC to a private balance and withdraws it to any Stellar account that
+  accepts USDC.
+- **A buyer** creates RFQs. After the deadline it opens the quotes, awards the RFQ with a zero-knowledge proof and pays
+  the winner in private.
+- **A supplier** sends a sealed quote with a security deposit, and takes the deposit back once the RFQ is decided.
+- **The auditor** opens the quotes of a closed RFQ and its document with its own key, reads the real payment from the pool, sees the
+  verdict and rules on each quote marked invalid. Once the verdict is final it downloads a confidential report with every
+  price and a public record without prices or amounts, and signs the hashes of both, which the contract stores. The page
+  also compares the prices of the latest RFQs and points out patterns that can mean collusion.
+
+The server (`apps/server`) opens the accounts and pays the network fees, so a company needs no wallet and no XLM. It
 closes each RFQ after its deadline, expires it when the buyer decides nothing in 7 days, so deposits can go
-back, and keeps the contract's events, which the public RPC forgets after about 7 days. The web app does not
-exist yet. Each part is added with its own change, and this README is updated with it.
+back, and keeps the contract's events, which the public RPC forgets after about 7 days. It never receives a company's
+keys, a price or a readable request.
+
+Before a price is sealed, a quote is marked invalid, the winner is paid or the auditor signs, the browser reads the RFQ from two Stellar
+nodes of different operators and stops if they do not agree, so no single node can get a price early, make a good
+quote look invalid or change who gets paid. The nodes are in `packages/client/src/network.ts`. Each one sees the address of whoever asks and which
+RFQ it asks for.
+
+A browser that opens a private balance for the first time reads the pool's history. For now that works for as long as
+the public RPC remembers it, about 7 days from the pool's deployment; the copy that lifts this limit is not published yet.
 
 The price a supplier asks for is its **quote**. The code and the contract call it a `bid`, and the security
 deposit a `bond`.
+
+## Who signs as the auditor
+
+An independent auditor, a person or an organization, with its own key, and never Terna. The auditor loads one
+file on the Auditor page, `auditor.json`, with the view key that reads quotes and payments and the key that
+signs. Both stay in that page: the browser reads the RFQ from the chain again, signs only if the answer is
+still the one on screen, and sends Terna's server the signature, which pays the network fee
+(`packages/client/src/audit-signer.ts`). The server checks the signature and never receives a key. With the
+view key alone the page reads everything and signs nothing.
+
+The auditor also confirms whose a security deposit is when it reached the contract without its quote, so that
+its supplier can take it back. The contract fixes the auditor's public key when it is deployed. It cannot tell
+who holds the private one: keeping it away from Terna is up to whoever deploys.
+
+## If a passkey is lost, or Terna closes
+
+A company's money belongs to its keys, not to Terna. All of them come from one secret, which its passkey gives
+only on the website where it was created. So before its first deposit the app has the company save a **recovery
+key**, that same secret as text, and checks that it was saved. Terna never receives it.
+
+To use it, choose "Lost your passkey?" when signing in, on Terna's website or on your own copy: follow "How to
+run" below and open http://localhost:5173. Your copy reads the same contracts, its own Testnet account pays the
+network fees, and from there the company withdraws its balance and takes its security deposits back once their
+RFQs are decided. For now this works for as long as the public RPC remembers the pool's history, about 7 days
+from its deployment.
 
 ## How to run
 
@@ -26,13 +73,27 @@ Requirements: Node 24 and pnpm 11 (see `.nvmrc` and `packageManager` in `package
 ```bash
 pnpm install
 pnpm setup:testnet   # once: creates .env with a funded Testnet account and a free relayer key
-pnpm dev             # the server on http://127.0.0.1:8787
+pnpm dev             # the web app on http://localhost:5173 and its server on port 8787
 ```
 
-There is no web app to open yet. To see that the server works, open http://127.0.0.1:8787/api/events: `until` is
-the last Testnet ledger it has read, and it grows every minute. The server never receives a company's keys, a price or a
-readable request. Its own two keys stay in `.env`, and what it keeps in `apps/server/data`. If Testnet was reset or
-that account ran out of XLM, empty `SPONSOR_SECRET` in `.env` and run `pnpm setup:testnet` again.
+Open http://localhost:5173 in a browser whose passkeys can keep a secret (WebAuthn PRF). It was tested in Chrome on
+Windows 10.
+
+The server's own two keys stay in `.env`, and what it keeps in `apps/server/data`. If Testnet was reset or that account
+ran out of XLM, empty `SPONSOR_SECRET` in `.env` and run `pnpm setup:testnet` again.
+
+The app uses the contract in `deployments/testnet/rfq.json`. A company that asks to be a supplier can
+be invited once the contract admin approves it, with the ID and name the company shows on screen:
+
+```bash
+stellar contract invoke --id <contractId in rfq.json> --source <admin> --network testnet -- \
+  add_supplier --identity <company ID> --name '<company name>'
+```
+
+Only the admin of the contract can do this. Holding a private balance needs no approval. To be the admin, deploy your own (below).
+
+To audit, load the `auditor.json` of the contract on the Auditor page. Only whoever deployed it has that file:
+to get one, deploy your own (below).
 
 To check a change:
 
@@ -41,10 +102,12 @@ pnpm lint
 pnpm typecheck
 pnpm test:client
 pnpm test:server
+pnpm test:web
+pnpm build
 ```
 
-The tests use simulated companies and a simulated chain. The library's seal quotes with the real drand network,
-so they need internet, and they send no transactions.
+The tests use simulated companies and a simulated chain. The library's seal quotes with the real drand network, so they
+need internet, and they send no transactions.
 
 `packages/client/src/generated` is the typed client of the RFQ contract. After deploying a contract
 with a new interface, regenerate it with `packages/client/scripts/generate-contract.sh testnet`

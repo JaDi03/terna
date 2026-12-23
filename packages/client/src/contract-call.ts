@@ -1,5 +1,6 @@
 import { Account, authorizeEntry, Contract, rpc, scValToNative, StrKey, TransactionBuilder, type Keypair, type xdr } from "@stellar/stellar-sdk";
 import type { Network } from "./network.ts";
+import { connect } from "./rpc-server.ts";
 import type { TernaServer } from "./server.ts";
 
 /** Ledgers a signed call stays valid: about two minutes. */
@@ -101,7 +102,12 @@ export class ContractCaller {
   constructor(network: Network, server: TernaServer) {
     this.#network = network;
     this.#server = server;
-    this.rpc = new rpc.Server(network.rpcUrl);
+    this.rpc = connect(network);
+  }
+
+  /** Whether a transaction went in and its call failed there. */
+  async hasFailed(hash: string): Promise<boolean> {
+    return (await this.rpc.getTransaction(hash)).status === rpc.Api.GetTransactionStatus.FAILED;
   }
 
   async call(

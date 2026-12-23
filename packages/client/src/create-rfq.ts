@@ -4,9 +4,12 @@ import { Client } from "./generated/terna-rfq.ts";
 import { toHex } from "./hex.ts";
 import { companyId, type CompanyKeys } from "./keys.ts";
 import type { Network } from "./network.ts";
+import { RfqReader } from "./rfq.ts";
+import { connect } from "./rpc-server.ts";
 import { sealRequest, type RequestDocument } from "./request-document.ts";
 import { encryptionKeyOf } from "./sealed-box.ts";
 import type { SupplierContact, TernaServer } from "./server.ts";
+import { askWitness, WitnessError } from "./witness.ts";
 
 /** How far back to look for an RFQ whose confirmation never arrived. */
 const RECENT = 10;
@@ -58,17 +61,20 @@ export class RfqCreator {
   readonly #server: TernaServer;
   readonly #rpc: rpc.Server;
   readonly #client: Client;
+  readonly #reader: RfqReader;
   /** Request hash of the RFQs sent whose end nobody could tell, by what they ask for. */
   readonly #unconfirmed = new Map<string, string>();
 
-  constructor(network: Network, server: TernaServer) {
+  constructor(network: Network, server: TernaServer, reader = new RfqReader(network)) {
     this.#network = network;
     this.#server = server;
-    this.#rpc = new rpc.Server(network.rpcUrl);
+    this.#reader = reader;
+    this.#rpc = connect(network);
     this.#client = new Client({
       contractId: network.rfqContract,
       networkPassphrase: network.passphrase,
       rpcUrl: network.rpcUrl,
+      server: this.#rpc,
     });
   }
 
@@ -85,6 +91,7 @@ export class RfqCreator {
     }
 
     onStage("sealing");
+    await this.#checkNames(rfq.suppliers);
     const buyerKey = await encryptionKeyOf(keys.encryptionSeed);
     const readers = [buyerKey, this.#network.auditorEncryptionKey, ...rfq.suppliers.map((supplier) => supplier.encryptionKey)];
     const request = await sealRequest(rfq.document, readers);
@@ -132,6 +139,13 @@ export class RfqCreator {
     this.#unconfirmed.delete(asked);
     if (id === null) throw new CreateError("refused");
     return { id, transaction: outcome.status === "confirmed" ? hash : null };
+  }
+
+  /** The buyer chose by name, so a second node has to give each supplier the same one. */
+  async #checkNames(suppliers: SupplierContact[]): Promise<void> {
+    const ids = suppliers.map(({ identity }) => identity);
+    const names = await askWitness(this.#reader, (witness) => witness.supplierNames(ids));
+    if (suppliers.some(({ identity, name }) => names.get(identity) !== name)) throw new WitnessError();
   }
 
   /** The RFQ of a request sent before, or null when the chain does not have it. */

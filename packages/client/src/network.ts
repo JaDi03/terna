@@ -5,6 +5,8 @@ export interface Network {
   name: string;
   passphrase: string;
   rpcUrl: string;
+  /** Nodes of other operators. One of them has to agree before a price, a mark, a ruling or a payment leaves the device. */
+  witnessUrls: string[];
   explorerUrl: string;
   rfqContract: string;
   poolContract: string;
@@ -27,6 +29,7 @@ export const testnet: Network = {
   name: "Stellar Testnet",
   passphrase: "Test SDF Network ; September 2015",
   rpcUrl: "https://soroban-testnet.stellar.org",
+  witnessUrls: ["https://soroban-rpc.testnet.stellar.gateway.fm", "https://rpc.ankr.com/stellar_testnet_soroban"],
   explorerUrl: "https://stellar.expert/explorer/testnet",
   rfqContract: rfqDeployment.contractId,
   poolContract: rfqDeployment.config.pool,

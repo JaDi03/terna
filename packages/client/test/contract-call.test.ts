@@ -62,6 +62,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("tells a transaction whose call failed from one that went in or is still on its way", async () => {
+  const caller = new ContractCaller(testnet, new TernaServer(testnet));
+  const answers: boolean[] = [];
+  for (const status of ["FAILED", "SUCCESS", "NOT_FOUND"]) {
+    look.mockResolvedValueOnce(found(status, 101));
+    answers.push(await caller.hasFailed("aa"));
+  }
+  expect(answers).toEqual([true, false, false]);
+});
+
+it("does not wait for ever for a node that never answers", () => {
+  expect(new ContractCaller(testnet, new TernaServer(testnet)).rpc.httpClient.defaults.timeout).toBe(15_000);
+});
+
 describe("calling a contract", () => {
   it("signs only the call it was asked to make", async () => {
     asks(other.entry);

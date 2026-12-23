@@ -7,6 +7,9 @@ target/
 *.wasm
 !contracts/terna-rfq/vendor/pool_gvk.wasm
 !contracts/terna-rfq/vendor/award_verifier.wasm
+# the private pool SDK the web app serves as is (vendor/spp-sdk/README.md)
+!apps/web/public/spp/dist/
+!apps/web/public/spp/dist/**/*.wasm
 # soroban-sdk test snapshots change on every run (fresh test keys)
 test_snapshots/
 

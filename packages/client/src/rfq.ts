@@ -1,11 +1,8 @@
-import { rpc } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
 import { Client, type Bid, type Rfq } from "./generated/terna-rfq.ts";
 import { fromHex, toHex } from "./hex.ts";
 import type { Network } from "./network.ts";
-
-/** A node that takes a question and never answers counts as one that is down. */
-const ANSWER_MS = 15_000;
+import { connect } from "./rpc-server.ts";
 
 /** Where an RFQ stands for a person reading it; the contract status alone does not say if time is up. */
 export type Phase = "open" | "opening" | "closed" | "awarded" | "paid" | "void" | "cancelled";
@@ -69,16 +66,24 @@ export function toRfqView(id: number, rfq: Rfq, now: Date): RfqView {
   };
 }
 
+/** Names asked for at the same time, so a long supplier list does not flood the node. */
+const AT_ONCE = 10;
+
 /** Everything anyone can read about Terna's RFQs, with no key and no account. */
 export class RfqReader {
+  readonly network: Network;
+  /** The same contract, read from the nodes of other operators. */
+  readonly witnesses: RfqReader[];
   readonly #client: Client;
 
   constructor(network: Network) {
+    this.network = network;
+    this.witnesses = network.witnessUrls.map((rpcUrl) => new RfqReader({ ...network, rpcUrl, witnessUrls: [] }));
     this.#client = new Client({
       contractId: network.rfqContract,
       networkPassphrase: network.passphrase,
       rpcUrl: network.rpcUrl,
-      server: new rpc.Server(network.rpcUrl, { timeout: ANSWER_MS }),
+      server: connect(network),
     });
   }
 
@@ -100,6 +105,20 @@ export class RfqReader {
   /** The name the operator approved a company with, kept after it is removed. */
   async supplierName(id: string): Promise<string | null> {
     return (await this.#client.get_supplier({ identity: Buffer.from(fromHex(id)) })).result?.name ?? null;
+  }
+
+  /** The approved name of each company, by its ID. One without a name is left out. */
+  async supplierNames(ids: string[]): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    for (let from = 0; from < ids.length; from += AT_ONCE) {
+      const some = ids.slice(from, from + AT_ONCE);
+      const found = await Promise.all(some.map((id) => this.supplierName(id)));
+      found.forEach((name, i) => {
+        const id = some[i];
+        if (name !== null && id !== undefined) names.set(id, name);
+      });
+    }
+    return names;
   }
 
   /** The hashes the auditor anchored last, or null. */

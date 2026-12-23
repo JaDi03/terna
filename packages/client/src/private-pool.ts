@@ -1,6 +1,7 @@
-import { Address, Asset, type Keypair, nativeToScVal, NotFoundError, rpc, xdr } from "@stellar/stellar-sdk";
+import { Address, Asset, Keypair, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import type { CallResult, CallStage, ContractCaller } from "./contract-call.ts";
 import type { Network } from "./network.ts";
+import { connect } from "./rpc-server.ts";
 
 /** Arguments of the pool's `transact`, as base64 XDR. */
 export interface PoolProof {
@@ -8,7 +9,7 @@ export interface PoolProof {
   extData: string;
 }
 
-/** A proof that can tell later whether the pool took it: `spent` is true once its notes are gone. */
+/** `spent` tells later whether the pool took this very proof, and not another one that spends the same notes. */
 export interface SpendingProof extends PoolProof {
   spent: () => Promise<boolean>;
 }
@@ -106,7 +107,7 @@ const OLDEST_MARGIN = 10;
 
 /** Whether the pool created the note `commitment` within what the RPC remembers, about 7 days. */
 export async function noteInPool(network: Pick<Network, "rpcUrl" | "poolContract">, commitment: bigint): Promise<boolean> {
-  const server = new rpc.Server(network.rpcUrl);
+  const server = connect(network);
   const topics = [[xdr.ScVal.scvSymbol(COMMITMENT_EVENT), nativeToScVal(commitment, { type: "u256" })].map((topic) => topic.toXdr("base64"))];
   const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [network.poolContract], topics }];
   const { oldestLedger } = await server.getHealth();
@@ -145,16 +146,16 @@ export function notesToPay(notes: Note[], amount: bigint, earlier: EarlierProof 
   return notesToSpend(notes, amount);
 }
 
-/** USDC the account received on Stellar, or null while it cannot receive any. */
+/**
+ * USDC the account received on Stellar, or null while it cannot receive any. It asks for the entry
+ * itself: the RPC client's own balance lookup calls any failure "not found".
+ */
 export async function usdcBalance(caller: ContractCaller, network: Network, account: string): Promise<bigint | null> {
-  const usdc = new Asset(network.usdc.code, network.usdc.issuer);
-  try {
-    const { balanceEntry } = await caller.rpc.getAssetBalance(account, usdc);
-    return balanceEntry ? BigInt(balanceEntry.amount) : null;
-  } catch (error) {
-    if (error instanceof NotFoundError || (error instanceof Error && /not found/i.test(error.message))) return null;
-    throw error;
-  }
+  const asset = new Asset(network.usdc.code, network.usdc.issuer).toTrustLineXdrObject();
+  const accountId = Keypair.fromPublicKey(account).xdrAccountId();
+  const { entries } = await caller.rpc.getLedgerEntries(xdr.LedgerKey.trustline(new xdr.LedgerKeyTrustLine({ accountId, asset })));
+  const entry = entries[0]?.val;
+  return entry?.type === "trustline" ? entry.value.balance : null;
 }
 
 const JOIN_LOOKS = 15;
