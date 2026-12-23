@@ -37,6 +37,10 @@ still writes the manifest: check the pool with Stellar Private Payments'
 `deployments/scripts/verify-deployment.sh` before using it. Tests for the script's own checks:
 `pnpm test:scripts`.
 
+Terna's public server only keeps the history of the pool in this repository. For yours, start [your own
+server](server.md) within 7 days of deploying it: after that, the public nodes no longer have the beginning. Then put
+its address and your pool's ID in `deployments/testnet/bootnode.json`, so that `pnpm dev` asks your server.
+
 ## Deploy the RFQ contract (Testnet)
 
 The RFQ contract works against the pool deployed in the previous section: the script takes the

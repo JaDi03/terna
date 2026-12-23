@@ -124,16 +124,16 @@ yourself, [deploy your own contracts](docs/deploy.md).
 The whole purchase is built: create it, quote, open, award, pay, return the deposits and audit. The contracts are on
 Testnet, with their IDs in [`rfq.json`](deployments/testnet/rfq.json) and
 [`spp-deployments.json`](deployments/testnet/spp-deployments.json). The contract also takes a sealed maximum price, which
-the app does not offer yet. No purchase has been completed yet on the contract now on Testnet, and there is no public
-website yet.
+the app does not offer yet. No purchase has been completed yet on the contract now on Testnet.
 
 ## Limits
 
 - Testnet only. There has been no external audit, and the proof keys come from a small ceremony of ours.
 - The auditor can read every payment in the pool, so choosing who holds that key matters.
 - The contract makes the payment exact, but it cannot force the buyer to pay. An unpaid award stays visible on Stellar.
-- A browser that opens a private balance for the first time needs the pool's history, which the public network nodes keep
-  for about 7 days. [On a server](docs/server.md) Terna keeps its own copy; on your computer, with `pnpm dev`, it does not.
+- A browser that opens a private balance for the first time, or after a week or more, needs the pool's old history. The
+  public network nodes keep it for about 7 days. [On a server](docs/server.md) Terna keeps its own copy. On your computer,
+  `pnpm dev` asks Terna's public server for it, which sees your IP address but not which company you are.
 - Up to 10 suppliers per purchase, and from 1 to 10,000 USDC per quote.
 
 ## Built with

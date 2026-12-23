@@ -1,5 +1,8 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import bootnode from "../../deployments/testnet/bootnode.json" with { type: "json" };
+import rfq from "../../deployments/testnet/rfq.json" with { type: "json" };
+import { historyProxy } from "./history-proxy.ts";
 
 // The multithreaded prover needs a cross-origin isolated page
 const isolation = {
@@ -9,6 +12,11 @@ const isolation = {
 
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5173, strictPort: true, headers: isolation, proxy: { "/api": "http://127.0.0.1:8787" } },
+  server: {
+    port: 5173,
+    strictPort: true,
+    headers: isolation,
+    proxy: { "/api": "http://127.0.0.1:8787", ...historyProxy(bootnode, rfq.config.pool) },
+  },
   preview: { headers: isolation },
 });
