@@ -71,7 +71,12 @@ if proof.output_commitment0 != *c_pay {
 `contracts/committed-payment/src/lib.rs`: `c_pay` is the fingerprint of the only payment that would settle that quote. A
 payment with any other amount or recipient has another fingerprint, so the contract stops it.
 
-It is not tied to purchases. An invoice, a salary or a rent contract could use it the same way.
+It is not tied to purchases. An invoice, a salary or a rent contract could use it the same way. Any Soroban contract can
+import it as a crate, and [its guide](contracts/committed-payment/README.md) has an example and its limits:
+
+```toml
+committed-payment = { git = "https://github.com/JaDi03/terna" }
+```
 
 ### ZK Award Proof
 
@@ -79,18 +84,6 @@ The buyer's browser proves that the winner has the lowest price of all the quote
 contract checks the proof and refuses the award without it. The proof uses the same fingerprints as the payment, so the
 price that won is the price that has to be paid. The circuit is
 [`award.circom`](circuits/terna-award/award.circom).
-
-### Import them in your own contract
-
-Any Soroban contract can import the private payment, and the time lock that opens the quotes, as crates:
-
-```toml
-committed-payment = { git = "https://github.com/JaDi03/terna" }
-drand-quicknet = { git = "https://github.com/JaDi03/terna" }
-```
-
-Each has an example and its limits: [`committed-payment`](contracts/committed-payment/README.md),
-[`drand-quicknet`](contracts/drand-quicknet/README.md).
 
 ## What happens if someone cheats
 
@@ -140,7 +133,7 @@ website yet.
 - The auditor can read every payment in the pool, so choosing who holds that key matters.
 - The contract makes the payment exact, but it cannot force the buyer to pay. An unpaid award stays visible on Stellar.
 - A browser that opens a private balance for the first time needs the pool's history, which the public network nodes keep
-  for about 7 days. The copy that lifts this limit is not published yet.
+  for about 7 days. [On a server](docs/server.md) Terna keeps its own copy; on your computer, with `pnpm dev`, it does not.
 - Up to 10 suppliers per purchase, and from 1 to 10,000 USDC per quote.
 
 ## Built with
@@ -148,7 +141,8 @@ website yet.
 - **[Stellar](https://stellar.org) smart contracts (Soroban)**: the rules of every purchase.
 - **[Stellar Private Payments](https://github.com/NethermindEth/stellar-private-payments)**: the pool that keeps USDC
   balances and payments private, used without changes to its contracts.
-- **[drand](https://drand.love)**: the public signature that opens the quotes on time.
+- **[drand](https://drand.love)**: the public signature that opens the quotes on time. The contract checks it with our
+  [`drand-quicknet`](contracts/drand-quicknet/README.md) crate.
 - **[Circom](https://github.com/iden3/circom)**: the circuit of the award proof.
 - **[OpenZeppelin Relayer](https://docs.openzeppelin.com/relayer)**: pays the network fees.
 
@@ -164,6 +158,7 @@ circuits         the award proof
 
 - [How Terna works](docs/how-it-works.md): each role, the contract step by step, and who signs as the auditor.
 - [If a passkey is lost, or Terna closes](docs/recovery.md): how a company gets its money back.
+- [Run it on a server](docs/server.md): with your own domain, HTTPS and the pool's history.
 - [Development](docs/development.md): tests, contracts and [Award circuit](docs/development.md#award-circuit).
 - [Deploy the private USDC pool](docs/deploy.md#deploy-the-private-usdc-pool-testnet) and
   [Deploy the RFQ contract](docs/deploy.md#deploy-the-rfq-contract-testnet).
