@@ -8,7 +8,7 @@
     "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
     "source": "https://developers.circle.com/stablecoins/usdc-contract-addresses"
   },
-  "policy": "allowlist",
+  "policy": "none",
   "gvkMode": "gvk-traceable",
   "fee": "0",
   "minDeposit": "10000000",
