@@ -9,9 +9,12 @@ in full.
 
 Work in progress. The private USDC pool and the RFQ contract are deployed on Testnet (contract IDs in
 `deployments/testnet/spp-deployments.json` and `deployments/testnet/rfq.json`), with the circuit that proves each
-award. The app does not exist yet. Each part is added with its own change, and this README is updated with it.
+award. The client library (`packages/client`) holds what the app will do with them: a company's keys, sealed
+quotes, awards, private payments and withdrawals, and the auditor's checks, verdicts and signatures. The app
+does not exist yet. Each part is added with its own change, and this README is updated with it.
 
-The price a supplier asks for is its **quote**. The contract calls it a `bid`, and the security deposit a `bond`.
+The price a supplier asks for is its **quote**. The code and the contract call it a `bid`, and the security
+deposit a `bond`.
 
 ## How to run
 
@@ -21,9 +24,15 @@ Requirements: Node 24 and pnpm 11 (see `.nvmrc` and `packageManager` in `package
 pnpm install
 pnpm lint
 pnpm typecheck
+pnpm test:client
 ```
 
-There is no demo to start yet.
+There is no app to start yet. The library's tests use simulated companies and a simulated
+chain. They seal quotes with the real drand network, so they need internet, and they send no transactions.
+
+`packages/client/src/generated` is the typed client of the RFQ contract. After deploying a contract
+with a new interface, regenerate it with `packages/client/scripts/generate-contract.sh testnet`
+(Bash, `jq` and the [Stellar CLI](https://developers.stellar.org/docs/tools/cli)).
 
 ## Build and test the RFQ contract
 
@@ -150,6 +159,15 @@ The repository already holds the contract IDs of our own Testnet deployment, so 
 stop unless you pass `--replace`. The RFQ contract keeps its pool for life: after deploying a new pool, deploy
 a new RFQ contract too.
 
+First make the auditor's file. This writes `auditor.json` next to `gvk-private.json` and prints the two public
+values of the next command. `gvk-private.json` is on the machine that deployed the pool: give it to whoever audits
+in private and keep no copy. They run this on their own machine, back the file up and send you only the two
+public values:
+
+```bash
+pnpm auditor-keys ~/.config/terna/testnet-gvk
+```
+
 ```bash
 scripts/deploy-rfq.sh testnet --deployer terna-deployer \
   --auditor-identity <64 hex characters> --auditor-enc-pk <64 hex characters>
@@ -160,8 +178,7 @@ The deployer becomes the contract admin, which can only add and remove suppliers
 reports, rule on invalid marks and sign whose deposit reached the contract without a quote;
 `--auditor-enc-pk` is the public key the apps seal the inner layer of each envelope to. It comes from
 the pool's Global View Key: with any other value the auditor can never open a quote, and the script cannot
-tell. The command that prints both values from the auditor's files is not in this repository yet: it comes
-with the client library. Until then, do not deploy a new RFQ contract.
+tell. Use the two values `pnpm auditor-keys` prints, as they are.
 Both are fixed for the life of the contract. The script builds the contract, deploys it, writes
 `deployments/testnet/rfq.json` and reads the configuration back from the chain. Like the pool
 script, it refuses to run again once that file exists unless you pass `--replace`.

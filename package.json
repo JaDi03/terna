@@ -12,7 +12,9 @@
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",
-    "typecheck": "tsc -p tsconfig.json",
+    "auditor-keys": "pnpm --silent --filter @terna/client auditor-keys",
+    "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
+    "test:client": "pnpm --filter @terna/client test",
     "test:scripts": "bash scripts/deploy-pool.test.sh && bash scripts/deploy-rfq.test.sh",
     "test:circuits": "pnpm --filter @terna/award-circuit test",
     "test:contracts": "cargo test -p terna-rfq --locked"
