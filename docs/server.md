@@ -3,7 +3,7 @@
 Docker Compose starts four services: the web app with HTTPS, Terna's server, a
 [bootnode](https://github.com/NethermindEth/stellar-private-payments/blob/main/docs/src/bootnode.md) and its database.
 The bootnode keeps the pool's history after the public network nodes drop it, about 7 days later. Without it, a browser
-that opens a private balance for the first time would find nothing to rebuild it from.
+that opens a private balance for the first time, or after a week or more, could not bring it up to date.
 
 You need:
 
@@ -58,7 +58,8 @@ If something does not answer, `docker compose logs` says why.
 
 - **Keep the domain.** A company's passkey only works on the domain where it was created. On another one it needs its
   [recovery key](recovery.md).
-- **After deploying a new pool, update the server within 7 days**, so that the bootnode copies it from the start.
+- **After deploying a new pool, update the server within 7 days**, so that the bootnode copies it from the start,
+  and put the new pool's ID and your server's address in `deployments/testnet/bootnode.json`.
 - **Keep the volumes.** They hold the server's keys, the suppliers' requests and the pool's history.
   `docker compose down` keeps them, `docker compose down -v` deletes them.
 
