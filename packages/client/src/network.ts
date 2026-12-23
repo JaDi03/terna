@@ -5,7 +5,7 @@ export interface Network {
   name: string;
   passphrase: string;
   rpcUrl: string;
-  /** Nodes of other operators. One of them has to agree before a price, a mark, a ruling or a payment leaves the device. */
+  /** Nodes of other operators. Two of all the nodes have to agree before a price, a mark, a ruling or a payment leaves the device. */
   witnessUrls: string[];
   explorerUrl: string;
   rfqContract: string;

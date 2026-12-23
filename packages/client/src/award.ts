@@ -119,7 +119,7 @@ export class Awarder {
     const account = await keys.throwawayAccount("buy", rfq.requestHash);
     const result = await this.#caller.call(this.#network.rfqContract, method, args, account, onStage);
     if (result.status === "confirmed") return result.transaction;
-    const now = await this.#reader.rfq(rfq.id).catch(() => {
+    const { rfq: now } = await agreedBids(this.#reader, rfq.id).catch(() => {
       throw new AwardError("unconfirmed");
     });
     if (done(now)) return null;

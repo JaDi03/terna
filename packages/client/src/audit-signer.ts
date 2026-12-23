@@ -4,13 +4,14 @@ import { rulingMessage } from "./audit.ts";
 import { anchorMessage, auditFromChain, type AuditFiles } from "./audit-report.ts";
 import { fromHex, toHex } from "./hex.ts";
 import type { Network } from "./network.ts";
+import { askTwo, WitnessError } from "./nodes.ts";
 import { openBids } from "./open-bids.ts";
 import type { RfqReader } from "./rfq.ts";
 import { encryptionKeyOf } from "./sealed-box.ts";
 import type { TernaServer } from "./server.ts";
 import { rulingEnds } from "./settle.ts";
 import { findStrays, strayMessage, type Stray } from "./stray.ts";
-import { agreedBids, askWitness, WitnessError } from "./witness.ts";
+import { agreedBids } from "./witness.ts";
 
 /** What an auditor works with. Without `identity` it can read everything and sign nothing. */
 export interface AuditorKeys {
@@ -61,7 +62,7 @@ export async function auditorKeysFromFile(network: Network, text: string): Promi
 /** `mismatch`: the chain no longer says what the person saw. `not-waiting`: there is nothing left to sign. */
 export type AuditAnswer = { status: "sent"; hash: string } | { status: "mismatch" | "not-waiting" | "refused" | "unknown" };
 
-type Reader = Pick<RfqReader, "rfq" | "bids" | "anchored" | "supplierName" | "approvedSuppliers" | "witnesses">;
+type Reader = Pick<RfqReader, "rfq" | "bids" | "anchored" | "supplierName" | "approvedSuppliers" | "nodes">;
 
 /** The keys of an auditor that can also sign. */
 export type SigningKeys = AuditorKeys & { identity: Keypair };
@@ -101,9 +102,8 @@ export class AuditSigner {
 
   /** Anchors the files of an audit that is final. */
   async anchor({ viewKey, identity }: SigningKeys, rfqId: number, seen: Pick<AuditFiles, "reportHash" | "recordHash">): Promise<AuditAnswer> {
-    const [{ files }, other, last] = await Promise.all([
-      this.#audit(this.#network, this.#reader, viewKey, rfqId),
-      askWitness(this.#reader, (witness) => this.#audit(witness.network, witness, viewKey, rfqId)),
+    const [[{ files }, other], last] = await Promise.all([
+      askTwo(this.#reader.nodes, (node) => this.#audit(node.network, node, viewKey, rfqId)),
       this.#reader.anchored(rfqId),
     ]);
     if (!files || (last?.reportHash === files.reportHash && last.recordHash === files.recordHash)) return { status: "not-waiting" };
@@ -123,8 +123,9 @@ export class AuditSigner {
    */
   async confirmStray({ identity }: SigningKeys, rfqId: number, supplier: string, stray: Stray): Promise<boolean> {
     const has = (found: Stray[]) => found.some(({ changeNote, amount }) => changeNote === stray.changeNote && amount === stray.amount);
-    if (!has(await this.#strays(this.#network, rfqId, supplier))) return false;
-    if (!has(await askWitness(this.#reader, (witness) => this.#strays(witness.network, rfqId, supplier)))) throw new WitnessError();
+    const [one, two] = (await askTwo(this.#reader.nodes, (node) => this.#strays(node.network, rfqId, supplier))).map(has);
+    if (one !== two) throw new WitnessError();
+    if (!one) return false;
     const signature = Uint8Array.from(identity.sign(strayMessage(this.#network.rfqContract, supplier, stray)));
     await this.#server.saveStray(supplier, { ...stray, signature });
     return true;

@@ -34,6 +34,11 @@ nodes of different operators and stops if they do not agree, so no single node c
 quote look invalid or change who gets paid. The nodes are in `packages/client/src/network.ts`. Each one sees the address of whoever asks and which
 RFQ it asks for.
 
+When a node is down or falls behind, the next one takes its place, and the two that have to agree are always different ones. With
+only one left, Terna shows what it can read, but seals no price, marks no quote, signs no ruling and pays nobody, and it may not be able
+to tell whether anything else it sent went through. drand's signature, which opens the envelopes, comes from any of its four public servers and is
+checked before it is used. If the service that sends the transactions is down, Terna's own account sends them, one at a time and up to a daily limit.
+
 ## The contract
 
 `contracts/terna-rfq` is a Soroban contract that runs one purchase from request to payment:

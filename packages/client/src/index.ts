@@ -9,7 +9,7 @@ export { findCollusion, readPrices, type AlertKind, type CollusionAlert, type Pr
 export { bondTagNote } from "./bond-tag.ts";
 export { bidContext, fitsNote, openBid, sealBid, type BidSecret } from "./bid-envelope.ts";
 export { Awarder, AwardError, type AwardInputs, type AwardProblem, type AwardProver, type AwardStage } from "./award.ts";
-export { closeSignature, publishedAt } from "./drand.ts";
+export { closeSignature, DRAND_URLS, publishedAt } from "./drand.ts";
 export { awardEnds } from "./lapse.ts";
 export { lowestBids, openBids, type BidStanding, type OpenedBid } from "./open-bids.ts";
 export { ContractCaller, type CallResult, type CallStage } from "./contract-call.ts";
@@ -23,7 +23,8 @@ export { ceilingCommitment, noteCommitment, randomElement } from "./poseidon2.ts
 export { RfqReader, type BidView, type Phase, type RfqView } from "./rfq.ts";
 export { canTakeDeposit, rulingEnds, SettleError, Settler, type SettleProblem, type SettleStage } from "./settle.ts";
 export { depositToPool, joinNotes, noteInPool, notesToJoin, notesToPay, notesToSpend, PoolError, usdcBalance, type EarlierProof, type Note, type Payment, type PoolProblem, type PoolProof, type PoolWallet, type SpendingProof } from "./private-pool.ts";
-export { WitnessError } from "./witness.ts";
+export { askOne, WitnessError } from "./nodes.ts";
+export { connect, liveNode } from "./rpc-server.ts";
 export { WithdrawError, Withdrawer, type WithdrawProblem, type WithdrawRisk, type WithdrawStage } from "./withdraw.ts";
 export { readRecoveryKey, RecoveryKeyError, recoveryKeyOf, type RecoveryProblem } from "./recovery-key.ts";
 export { encryptionKeyOf } from "./sealed-box.ts";

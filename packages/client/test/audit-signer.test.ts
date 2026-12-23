@@ -58,7 +58,7 @@ beforeAll(async () => {
     rfq: () => Promise.resolve(rfq),
     bids: () => Promise.resolve(bids),
     anchored: () => Promise.resolve(last),
-    witnesses: [witness],
+    nodes: [{ network, rfq: () => Promise.resolve(rfq), bids: () => Promise.resolve(bids) }, witness],
   } as unknown as RfqReader;
   const audit = ((from: typeof testnet) => Promise.resolve({ files: from === second ? (other.files ?? files) : files })) as unknown as typeof auditFromChain;
   const strays = (from: typeof testnet) => Promise.resolve(from === second ? (other.strays ?? onChain) : onChain);

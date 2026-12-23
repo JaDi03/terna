@@ -7,6 +7,9 @@ let isOpen: boolean;
 let failing: string;
 const step = <T>(name: string, value: T) => (name === failing ? Promise.reject(new Error(`${name} is down`)) : Promise.resolve(value));
 const dispose = vi.fn();
+/** Nodes that are down, and the ones the balance was read from. */
+let down: string[];
+let used: string[];
 let notes: Note[];
 /** Notes the pool was asked to create in the last proof. */
 let created: string[];
@@ -36,7 +39,7 @@ const sdk = {
     },
   },
   bootnodeRequired: () => step("history", false),
-  Client: { new: () => step("client", { account: () => step("account", account), dispose, sync: () => Promise.resolve() }) },
+  Client: { new: ({ rpcUrl }: { rpcUrl: string }) => step("client", { account: () => step("account", account), dispose: () => { dispose(rpcUrl); }, sync: () => (down.includes(rpcUrl) ? Promise.reject(new Error("fetch failed")) : Promise.resolve(void used.push(rpcUrl))) }) },
 } as unknown as Sdk;
 const open = async () => openPool(await deriveCompanyKeys(new Uint8Array(32).fill(7)), testnet, () => Promise.resolve(sdk));
 
@@ -44,6 +47,8 @@ beforeEach(() => {
   isOpen = false;
   failing = "";
   notes = [];
+  down = [];
+  used = [];
   dispose.mockReset();
   vi.stubGlobal("location", { href: "http://localhost:5173/balance" });
   vi.stubGlobal("fetch", () => Promise.resolve(Response.json({})));
@@ -58,6 +63,65 @@ it.each(["history", "client", "account", "keys", "pool"])("opens on the second t
   expect(dispose).toHaveBeenCalledTimes(["history", "client"].includes(name) ? 0 : 1);
   failing = "";
   expect(await (await open()).balance()).toBe(5n);
+});
+
+it("moves to another node when the one it reads from goes down, and says so when none is left", async () => {
+  vi.stubGlobal("fetch", (url: string | URL) =>
+    down.includes(String(url).replace(/\/$/, "")) ? Promise.reject(new TypeError("fetch failed")) : Promise.resolve(Response.json({ jsonrpc: "2.0", id: 1, result: { status: "healthy" } })),
+  );
+  const wallet = await open();
+  await wallet.sync();
+  down = [testnet.rpcUrl];
+  await Promise.all([wallet.sync(), wallet.notes()]);
+  expect(new Set(used)).toEqual(new Set([testnet.rpcUrl, testnet.witnessUrls[0]]));
+  await vi.waitFor(() => {
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+  down = [testnet.rpcUrl, ...testnet.witnessUrls];
+  await expect(wallet.sync()).rejects.toThrow("fetch failed");
+});
+
+it("keeps the balance it had when moving to another node fails half way", async () => {
+  const answers = (url: string | URL) =>
+    down.includes(String(url).replace(/\/$/, "")) ? Promise.reject(new TypeError("fetch failed")) : Promise.resolve(Response.json({ jsonrpc: "2.0", id: 1, result: { status: "healthy" } }));
+  vi.stubGlobal("fetch", answers);
+  down = [testnet.rpcUrl];
+  const wallet = await open();
+  down = testnet.witnessUrls;
+  failing = "account";
+  await expect(wallet.sync()).rejects.toThrow("account is down");
+  expect(dispose).toHaveBeenCalledTimes(1);
+  failing = "";
+  await wallet.sync();
+  await wallet.close();
+  expect(used.at(-1)).toBe(testnet.rpcUrl);
+  expect(dispose).toHaveBeenCalledTimes(3);
+});
+
+it("frees both nodes' clients when it is closed after a move that failed half way", async () => {
+  const answers = (url: string | URL) =>
+    down.includes(String(url).replace(/\/$/, "")) ? Promise.reject(new TypeError("fetch failed")) : Promise.resolve(Response.json({ jsonrpc: "2.0", id: 1, result: { status: "healthy" } }));
+  vi.stubGlobal("fetch", answers);
+  const wallet = await open();
+  down = [testnet.rpcUrl];
+  failing = "account";
+  await expect(wallet.sync()).rejects.toThrow("account is down");
+  await wallet.close();
+  expect(dispose.mock.calls.flat()).toEqual([testnet.witnessUrls[0], testnet.rpcUrl]);
+});
+
+it("does not call a withdrawal unsent on the word of one node", async () => {
+  const wallet = await open();
+  notes = [{ id: "1", amount: 10n, spent: false, pending: false }];
+  const { spent } = await wallet.proveSpend("G", 4n);
+  const event = { type: "contract", ledger: 9, id: "1", topic: [], value: "AAAAAQ==", txHash: "aa", contractId: testnet.poolContract };
+  vi.stubGlobal("fetch", (_url: string, init: { body: string }) => {
+    const { method } = JSON.parse(init.body) as { method: string };
+    const result = method === "getHealth" ? { oldestLedger: 1, latestLedger: 20 } : { events: [event], cursor: `${String(20n << 32n)}-0`, latestLedger: 20 };
+    return Promise.resolve(Response.json({ jsonrpc: "2.0", id: 1, result }));
+  });
+  // Its own node still shows the note as unspent, but the pool already took the proof
+  expect(await spent()).toBe(true);
 });
 
 it("says that Terna is open in another tab only when it is", async () => {

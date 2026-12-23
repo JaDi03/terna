@@ -1,5 +1,11 @@
 import { bls12_381 } from "@noble/curves/bls12-381";
-import { defaultChainInfo, mainnetClient, roundTime, type ChainClient } from "tlock-js";
+import { defaultChainInfo, roundTime, type ChainClient } from "tlock-js";
+import { failed, inOrder } from "./nodes.ts";
+
+/** drand's public servers: https://docs.drand.love/developer/http-api/ */
+export const DRAND_URLS = ["https://drand.cloudflare.com", "https://api.drand.sh", "https://api2.drand.sh", "https://api3.drand.sh"];
+/** A server that takes a question and never answers counts as one that is down. */
+const ANSWER_MS = 3_000;
 
 /** When drand publishes a round. The contract locks the bids to one about 30 seconds after the deadline. */
 export const publishedAt = (round: bigint): Date => new Date(roundTime(defaultChainInfo, Number(round)));
@@ -19,11 +25,35 @@ export async function isRoundSignature(round: bigint, signature: string): Promis
   }
 }
 
+/** The signature of a published round, from the first server that gives a real one. */
+async function signatureOf(round: bigint): Promise<string> {
+  const errors: unknown[] = [];
+  for (const url of inOrder(DRAND_URLS, (server) => server)) {
+    try {
+      const answer = await fetch(`${url}/${defaultChainInfo.hash}/public/${String(round)}`, { signal: AbortSignal.timeout(ANSWER_MS) });
+      if (!answer.ok) throw new Error(`drand: ${String(answer.status)}`);
+      const { signature } = (await answer.json()) as { signature?: unknown };
+      if (typeof signature !== "string" || !(await isRoundSignature(round, signature))) throw new Error("drand: not its signature");
+      return signature;
+    } catch (error) {
+      failed(url);
+      errors.push(error);
+    }
+  }
+  throw errors[0];
+}
+
+/** drand as tlock-js asks for it. What never changes about it is known here, so sealing a bid asks no server. */
+export const drandClient = (sign: (round: bigint) => Promise<string>, info = defaultChainInfo): ChainClient => ({
+  options: { disableBeaconVerification: true, noCache: false },
+  latest: () => Promise.reject(new Error("only published rounds are asked for")),
+  get: async (round) => ({ round, randomness: "", signature: await sign(BigInt(round)) }),
+  chain: () => ({ baseUrl: "", info: () => Promise.resolve(info) }),
+});
+
+export const quicknet = drandClient(signatureOf);
+
 /** drand's signature of a published round, in the uncompressed form the contract verifies. */
-export async function closeSignature(
-  round: bigint,
-  drand: ChainClient = mainnetClient(),
-): Promise<Uint8Array<ArrayBuffer>> {
-  const { signature } = await drand.get(Number(round));
-  return Uint8Array.from(bls12_381.G1.Point.fromHex(signature).toBytes(false));
+export async function closeSignature(round: bigint): Promise<Uint8Array<ArrayBuffer>> {
+  return Uint8Array.from(bls12_381.G1.Point.fromHex(await signatureOf(round)).toBytes(false));
 }

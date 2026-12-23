@@ -1,11 +1,14 @@
 import { Account, authorizeEntry, Contract, rpc, scValToNative, StrKey, TransactionBuilder, type Keypair, type xdr } from "@stellar/stellar-sdk";
 import type { Network } from "./network.ts";
+import { askTwo, nodesOf } from "./nodes.ts";
 import { connect } from "./rpc-server.ts";
 import type { TernaServer } from "./server.ts";
 
 /** Ledgers a signed call stays valid: about two minutes. */
 const VALID_LEDGERS = 24;
 const LOOK_MS = 1000;
+/** Ledgers to let pass after a signature ran out: the next question may go to a node a little behind. */
+const LATE_LEDGERS = 3;
 /** Twice what a signature lasts: a network silent for this long is not going to say. */
 const GIVE_UP_MS = 4 * 60_000;
 const CONTRACT_ERROR = /Error\(Contract, #(\d+)\)/;
@@ -60,31 +63,36 @@ function holds(envelope: xdr.TransactionEnvelope, func: xdr.HostFunction, passph
 
 type Outcome = { status: "confirmed"; value: unknown } | { status: "refused" | "expired" | "unknown" };
 
+const valueOf = (outcome: Outcome) => ("value" in outcome ? String(outcome.value) : "");
+
+/** How a call ended as one node tells it, or null while it can still go in. */
+async function endOf(network: Network, { func, validUntil }: SignedCall, hash: string | null): Promise<Outcome | null> {
+  const server = connect(network);
+  let ledger: number;
+  if (hash === null) {
+    ledger = (await server.getLatestLedger()).sequence;
+  } else {
+    const found = await server.getTransaction(hash);
+    ledger = found.latestLedger;
+    if (found.status !== rpc.Api.GetTransactionStatus.NOT_FOUND && holds(found.envelopeXdr, func, network.passphrase)) {
+      if (found.status === rpc.Api.GetTransactionStatus.FAILED) return { status: "refused" };
+      return { status: "confirmed", value: found.returnValue && (scValToNative(found.returnValue) as unknown) };
+    }
+  }
+  return ledger > validUntil + LATE_LEDGERS ? { status: "expired" } : null;
+}
+
 /**
- * How a call that was sent ended. A failed request is never taken as an answer: it asks again until the
- * call is in, or its signature runs out. `hash` is null when the relay did not say which one it is.
+ * How a call that was sent ended, once two nodes say the same: on the word of one, money could be sent again.
+ * A failed request is never taken as an answer: it asks again until the call is in, or its signature runs out.
+ * `hash` is null when the relay did not say which one it is.
  */
-export async function outcomeOf(
-  server: rpc.Server,
-  { func, validUntil }: SignedCall,
-  hash: string | null,
-  passphrase: string,
-): Promise<Outcome> {
+export async function outcomeOf(network: Network, call: SignedCall, hash: string | null): Promise<Outcome> {
   const giveUp = Date.now() + GIVE_UP_MS;
   while (Date.now() < giveUp) {
     try {
-      let ledger: number;
-      if (hash === null) {
-        ledger = (await server.getLatestLedger()).sequence;
-      } else {
-        const found = await server.getTransaction(hash);
-        ledger = found.latestLedger;
-        if (found.status !== rpc.Api.GetTransactionStatus.NOT_FOUND && holds(found.envelopeXdr, func, passphrase)) {
-          if (found.status === rpc.Api.GetTransactionStatus.FAILED) return { status: "refused" };
-          return { status: "confirmed", value: found.returnValue && (scValToNative(found.returnValue) as unknown) };
-        }
-      }
-      if (ledger > validUntil + 1) return { status: "expired" };
+      const [one, two] = await askTwo(nodesOf(network), (node) => endOf(node, call, hash));
+      if (one && one.status === two?.status && valueOf(one) === valueOf(two)) return one;
     } catch {
       // Asked again below
     }
@@ -139,7 +147,7 @@ export class ContractCaller {
 
     onStage("confirming");
     const hash = sent.status === "sent" ? sent.hash : null;
-    const { status } = await outcomeOf(this.rpc, signed, hash, this.#network.passphrase);
+    const { status } = await outcomeOf(this.#network, signed, hash);
     if (status === "refused") return { status, code: null };
     return status === "confirmed" && hash !== null ? { status, transaction: hash } : { status: status === "expired" ? status : "unknown" };
   }

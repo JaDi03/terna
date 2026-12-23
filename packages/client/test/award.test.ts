@@ -1,4 +1,4 @@
-import { mainnetClient, roundAt } from "tlock-js";
+import { defaultChainInfo, roundAt } from "tlock-js";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Awarder, awardInputs } from "../src/award.ts";
 import { bidContext, sealBid, type BidSecret } from "../src/bid-envelope.ts";
@@ -24,7 +24,6 @@ const secret = (price: bigint, notice = 1216): BidSecret => ({
 // These seal with the real drand network and open without it
 describe("opening the bids of a closed RFQ", () => {
   const buyer = seed();
-  const drand = mainnetClient();
   let round: bigint;
   const auditor = seed();
   let network = testnet;
@@ -32,16 +31,16 @@ describe("opening the bids of a closed RFQ", () => {
 
   const deliver = async (n: number, bid: BidSecret, { at = round, price = bid.price, readers }: { at?: bigint; price?: bigint; readers?: string[] } = {}): Promise<BidView> => {
     const context = bidContext(testnet.rfqContract, 9, id(n));
-    const envelope = await sealBid(bid, readers ?? [rfq.buyerEncryptionKey, network.auditorEncryptionKey], context, at, buyer, drand);
+    const envelope = await sealBid(bid, readers ?? [rfq.buyerEncryptionKey, network.auditorEncryptionKey], context, at, buyer);
     const commitment = `0x${noteCommitment(price, bid.noteKey, bid.blinding).toString(16)}`;
     return { supplier: id(n), commitment, envelope, bond: "Held" };
   };
   const standings = (bids: OpenedBid[]) => bids.map(({ standing }) => standing);
 
   beforeAll(async () => {
-    round = BigInt(roundAt(Date.now() - 60_000, await drand.chain().info()));
+    round = BigInt(roundAt(Date.now() - 60_000, defaultChainInfo));
     network = { ...testnet, auditorEncryptionKey: await encryptionKeyOf(auditor) };
-    const drandSignature = toHex(await closeSignature(round, drand));
+    const drandSignature = toHex(await closeSignature(round));
     rfq = { id: 9, drandRound: round, drandSignature, buyerEncryptionKey: await encryptionKeyOf(buyer) };
   });
 
@@ -97,10 +96,11 @@ describe("opening the bids of a closed RFQ", () => {
     const keys = await deriveCompanyKeys(new Uint8Array(32).fill(5));
     const closed = { ...rfq, phase: "closed", buyerEncryptionKey: await encryptionKeyOf(keys.encryptionSeed), closesAt: new Date(), bond: 1n, invited: [id(1)] } as unknown as RfqView;
     const bid = await deliver(1, secret(50_000_000n), { readers: [closed.buyerEncryptionKey, network.auditorEncryptionKey, rfq.buyerEncryptionKey] });
-    const node = (bids: BidView[], witnesses: RfqReader[]) =>
-      ({ rfq: () => Promise.resolve(closed), bids: () => Promise.resolve(bids), approvedSuppliers: () => Promise.resolve([id(1)]), witnesses }) as unknown as RfqReader;
+    const node = (bids: BidView[], nodes: RfqReader[] = []) =>
+      ({ rfq: () => Promise.resolve(closed), bids: () => Promise.resolve(bids), approvedSuppliers: () => Promise.resolve([id(1)]), nodes }) as unknown as RfqReader;
     const call = vi.fn();
-    const lying = node([{ ...bid, envelope: bid.envelope.slice(0, -1) }], [node([bid], [])]);
+    const lie = [{ ...bid, envelope: bid.envelope.slice(0, -1) }];
+    const lying = node(lie, [node(lie), node([bid])]);
     const awarder = new Awarder(network, lying, { call } as unknown as ContractCaller);
     await expect(awarder.closeWithoutAward(keys, 9, () => undefined)).rejects.toThrow("second node");
     expect(call).not.toHaveBeenCalled();

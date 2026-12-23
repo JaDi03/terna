@@ -1,5 +1,5 @@
 import { Keypair, scValToNative, type xdr } from "@stellar/stellar-sdk";
-import { mainnetClient, roundAt } from "tlock-js";
+import { defaultChainInfo, roundAt } from "tlock-js";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { bidContext, sealBid } from "../src/bid-envelope.ts";
 import type { CallResult, ContractCaller } from "../src/contract-call.ts";
@@ -7,6 +7,7 @@ import { closeSignature } from "../src/drand.ts";
 import { toHex } from "../src/hex.ts";
 import { companyId, deriveCompanyKeys, type CompanyKeys } from "../src/keys.ts";
 import { testnet } from "../src/network.ts";
+import { WitnessError } from "../src/nodes.ts";
 import { noteCommitment } from "../src/poseidon2.ts";
 import { notesToJoin, notesToPay, notesToSpend, PoolError, type Note, type PoolWallet } from "../src/private-pool.ts";
 import type { BidView, RfqReader, RfqView } from "../src/rfq.ts";
@@ -89,24 +90,21 @@ describe("paying the winner", () => {
   // Any XDR value: the stand-in contract does not read the proof
   const proof = { proof: "AAAAAQ==", extData: "AAAAAQ==" };
   const wallet = { noteEncryptionKey: ownNotice, provePayment, wasPaid, addNote, proveJoin } as unknown as PoolWallet;
+  const first = { rfq: () => Promise.resolve({ ...rfq, ...lie.rfq }), bids: () => Promise.resolve([lie.bid ?? bid]) };
+  const second = { rfq: () => Promise.resolve(rfq), bids: () => Promise.resolve([bid]) };
   const settler = new Settler(
     testnet,
-    {
-      rfq: () => Promise.resolve({ ...rfq, ...lie.rfq }),
-      bids: () => Promise.resolve([lie.bid ?? bid]),
-      witnesses: [{ rfq: () => Promise.resolve(rfq), bids: () => Promise.resolve([bid]) }],
-    } as unknown as RfqReader,
+    { ...first, nodes: [first, second] } as unknown as RfqReader,
     { call } as unknown as ContractCaller,
   );
 
   beforeAll(async () => {
     [buyer, winner] = await Promise.all([1, 2].map((n) => deriveCompanyKeys(new Uint8Array(32).fill(n)))) as [CompanyKeys, CompanyKeys];
-    const drand = mainnetClient();
-    const round = BigInt(roundAt(Date.now() - 60_000, await drand.chain().info()));
+    const round = BigInt(roundAt(Date.now() - 60_000, defaultChainInfo));
     const supplier = companyId(winner);
     const [buyerKey, winnerKey] = (await Promise.all([buyer, winner].map((keys) => encryptionKeyOf(keys.encryptionSeed)))) as [string, string];
     const readers = [buyerKey, testnet.auditorEncryptionKey, winnerKey];
-    const envelope = await sealBid(secret, readers, bidContext(testnet.rfqContract, 9, supplier), round, winner.encryptionSeed, drand);
+    const envelope = await sealBid(secret, readers, bidContext(testnet.rfqContract, 9, supplier), round, winner.encryptionSeed);
     const commitment = `0x${noteCommitment(secret.price, secret.noteKey, secret.blinding).toString(16)}`;
     bid = { supplier, commitment, envelope, bond: "Held" };
     rfq = {
@@ -114,7 +112,7 @@ describe("paying the winner", () => {
       phase: "awarded",
       closesAt: new Date(),
       drandRound: round,
-      drandSignature: toHex(await closeSignature(round, drand)),
+      drandSignature: toHex(await closeSignature(round)),
       bond: 10_000_000n,
       hasCeiling: false,
       buyer: companyId(buyer),
@@ -178,6 +176,25 @@ describe("paying the winner", () => {
       expect(signer.publicKey()).toBe(account);
       if (method === "transact") expect(args[2] && scValToNative(args[2])).toBe(account);
     }
+  });
+
+  it("does not take the word of one node for paid, before or after sending", async () => {
+    lie = { rfq: { phase: "paid" } };
+    await expect(pay()).rejects.toThrow("second node");
+    expect(provePayment).not.toHaveBeenCalled();
+    lie = {};
+    answers = [];
+    call.mockImplementationOnce(() => {
+      lie = { rfq: { phase: "paid" } };
+      return Promise.resolve({ status: "unknown" });
+    });
+    await expect(pay()).rejects.toThrow("unconfirmed");
+  });
+
+  it("does not hide the payment from the winner because two nodes did not agree", async () => {
+    provePayment.mockRejectedValueOnce(new WitnessError());
+    await expect(pay()).rejects.toThrow("second node");
+    expect(provePayment).toHaveBeenCalledTimes(1);
   });
 
   it("still pays a winner whose notice key is broken", async () => {
