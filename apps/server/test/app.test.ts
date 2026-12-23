@@ -25,10 +25,12 @@ let client: string;
 let approved: string[];
 let lanes: Lane[];
 let answer: RelayResult;
+let asked: string[];
 let nonce = 0n;
 
 beforeEach(() => {
   sent = [];
+  asked = [];
   client = "192.0.2.1";
   approved = [];
   lanes = [];
@@ -57,6 +59,10 @@ beforeEach(() => {
     auditorIdentity: hex(auditor.rawPublicKey()),
     approvedSuppliers: () => Promise.resolve(approved),
     clientAddress: () => client,
+    history: (request) => {
+      asked.push(request);
+      return Promise.resolve({ status: 200, body: '{"result":{"events":[]}}' });
+    },
   });
 });
 
@@ -456,6 +462,31 @@ describe("the contract's history", () => {
   });
 });
 
+describe("the pool's history", () => {
+  const ask = (method: string) => post("/bootnode/", { jsonrpc: "2.0", id: 1, method, params: {} });
+
+  it("comes from the bootnode as it says it", async () => {
+    const response = await ask("getEvents");
+    expect([response.status, await response.text()]).toEqual([200, '{"result":{"events":[]}}']);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("passes on nothing but requests for events", async () => {
+    expect((await ask("getLatestLedger")).status).toBe(400);
+    expect((await post("/bootnode/", [{ method: "getEvents" }])).status).toBe(400);
+    expect((await app.request("/bootnode/", { method: "POST", body: "{" })).status).toBe(400);
+    expect((await post("/bootnode/", { method: "getEvents", params: "x".repeat(8 * 1024) })).status).toBe(413);
+    expect(asked).toEqual([]);
+  });
+
+  it("lets no client use up what the others need", async () => {
+    for (let i = 0; i < 2000; i++) expect((await ask("getEvents")).status).toBe(200);
+    expect((await ask("getEvents")).status).toBe(429);
+    client = "192.0.2.2";
+    expect((await ask("getEvents")).status).toBe(200);
+  });
+});
+
 it("says nothing about its insides when a dependency fails", async () => {
   app = createApp({
     contract: CONTRACT,
@@ -470,6 +501,7 @@ it("says nothing about its insides when a dependency fails", async () => {
     auditorIdentity: hex(auditor.rawPublicKey()),
     approvedSuppliers: () => Promise.resolve([]),
     clientAddress: () => client,
+    history: null,
   });
   const response = await post("/api/accounts", accountRequest());
   expect(response.status).toBe(503);

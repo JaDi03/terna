@@ -6,6 +6,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
+import type { History } from "./history.ts";
 import type { DailyLimits } from "./limits.ts";
 import { isAuditorCall, signedCall, type Lane, type Relay, type SignedCall } from "./relay.ts";
 import type { Sponsor } from "./sponsor.ts";
@@ -26,6 +27,8 @@ export interface Services {
   latestLedger: () => Promise<number>;
   hasBids: (rfq: number) => Promise<boolean>;
   clientAddress: (c: Context) => string;
+  /** The pool's history, if this server has a bootnode. */
+  history: History | null;
 }
 
 const PER_DAY = {
@@ -34,6 +37,8 @@ const PER_DAY = {
   documents: { client: 40, total: 1000 },
   suppliers: { client: 10, total: 200 },
   audits: { client: 100, total: 300 },
+  // Opening a balance takes a few
+  history: { client: 2000 },
 };
 const SUPPLIER_LIST = 500;
 const STRAY_LIST = 50;
@@ -64,8 +69,17 @@ function signedBy(identity: string, message: Uint8Array, signature: string): boo
   }
 }
 
+function isEventRequest(request: string): boolean {
+  try {
+    const call: unknown = JSON.parse(request);
+    return typeof call === "object" && call !== null && "method" in call && call.method === "getEvents";
+  } catch {
+    return false;
+  }
+}
+
 export function createApp(services: Services): Hono {
-  const { contract, pool, passphrase, store, limits, sponsor, relay, auditorIdentity, approvedSuppliers, latestLedger, hasBids, clientAddress } = services;
+  const { contract, pool, passphrase, store, limits, sponsor, relay, auditorIdentity, approvedSuppliers, latestLedger, hasBids, clientAddress, history } = services;
   const app = new Hono();
   const small = bodyLimit({ maxSize: 2 * 1024 });
   const invalid = (c: Context) => c.json({ error: "invalid" }, 400);
@@ -222,6 +236,16 @@ export function createApp(services: Services): Hono {
     if (after && !EVENT_ID.test(after)) return invalid(c);
     const { since = null, until = null } = store.archive(contract) ?? {};
     return c.json({ since, until, events: store.events(contract, after, EVENT_PAGE) });
+  });
+
+  // The bootnode's own limit would see everyone behind the proxy as one client. Its other method asks the public RPC
+  app.post("/bootnode/", bodyLimit({ maxSize: 8 * 1024 }), async (c) => {
+    if (!history) return c.json({ error: "not found" }, 404);
+    const request = await c.req.text();
+    if (!isEventRequest(request)) return invalid(c);
+    if (!limits.take({ [`history/client/${clientAddress(c)}`]: PER_DAY.history.client })) return spent(c);
+    const { status, body } = await history(request);
+    return new Response(body, { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
   });
 
   return app;

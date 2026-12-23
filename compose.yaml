@@ -1,0 +1,84 @@
+# Terna on a server: the web app with HTTPS, its API and the bootnode that keeps the pool's history.
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  web:
+    <<: *service
+    build:
+      context: .
+      target: web
+    environment:
+      TERNA_DOMAIN: ${TERNA_DOMAIN:?set it in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+    depends_on:
+      - server
+
+  server:
+    <<: *service
+    init: true
+    build:
+      context: .
+      target: server
+    environment:
+      BOOTNODE_URL: http://bootnode:8080
+    volumes:
+      - server_data:/data
+
+  bootnode:
+    <<: *service
+    init: true
+    build:
+      # the commit in deployments/testnet/pool.json
+      context: https://github.com/NethermindEth/stellar-private-payments.git#111c8d2fd35bcd1f5e5fec667903a66ea17cfd34
+      dockerfile: tools/bootnode/Dockerfile
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/bootnode
+      BOOTNODE_DEPLOYMENT: /deployment/deployments.json
+      BOOTNODE_BIND: 0.0.0.0:8080
+      # plain HTTP inside this network only: the web service adds HTTPS
+      BOOTNODE_DEV: "true"
+      BOOTNODE_INSECURE_HTTP: "true"
+      # the history of an earlier pool cannot be copied again
+      BOOTNODE_DELETE_OTHER_DEPLOYMENTS: "false"
+      # for everyone together: the server limits each client
+      BOOTNODE_RATE_LIMIT_RPS: 500
+      BOOTNODE_RATE_LIMIT_BURST: 1000
+    volumes:
+      - ./deployments/testnet/spp-deployments.json:/deployment/deployments.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # an update can bring another pool, and the bootnode only reads the file above when it starts
+      server:
+        condition: service_started
+        restart: true
+
+  # Reachable only from the services above
+  postgres:
+    <<: *service
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: bootnode
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d bootnode"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  caddy_data:
+  server_data:
+  postgres_data:
