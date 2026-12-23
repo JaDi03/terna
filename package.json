@@ -22,7 +22,7 @@
     "test:web": "pnpm --filter @terna/web test",
     "test:scripts": "bash scripts/deploy-pool.test.sh && bash scripts/deploy-rfq.test.sh",
     "test:circuits": "pnpm --filter @terna/award-circuit test",
-    "test:contracts": "cargo test -p terna-rfq --locked"
+    "test:contracts": "cargo test --workspace --locked"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

@@ -1,5 +1,6 @@
+#![no_std]
 //! Committed Shielded Payment: a contract demands a private payment of an exact amount to an
-//! exact recipient and enforces it on chain, without anyone else learning either.
+//! exact recipient and enforces it on chain, without the public learning either.
 //!
 //! The payee publishes `c_pay = Poseidon2(amount, payee note key, blinding; domain 1)`, which is
 //! the commitment of the pool note the payment has to create. The payer proves a private pool
@@ -7,12 +8,14 @@
 //! the pool's own proof guarantees that a note with that commitment holds that amount for that
 //! key.
 //!
-//! This module depends only on the pool interface, so any contract can use it. The caller must
-//! authorize the payer and make sure each commitment is settled once.
+//! The caller must authorize the payer and make sure each commitment is settled once.
+
+pub mod spp;
+
+#[cfg(test)]
+mod test;
 
 use soroban_sdk::{crypto::bn254::Bn254Fr, Address, Env, I256, U256};
-
-use crate::spp;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PaymentError {

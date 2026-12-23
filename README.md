@@ -136,7 +136,7 @@ auditor opens the same envelopes. The quote of a supplier the operator removes f
 award does not count either, and the award event names that supplier. A false mark never costs the supplier its deposit, but the award made
 with it stands, and the auditor reports it.
 
-Step 5 is one check, in `contracts/terna-rfq/src/committed_payment.rs`:
+Step 5 is one check, in `contracts/committed-payment/src/lib.rs`:
 
 ```rust
 if proof.output_commitment0 != *c_pay {
@@ -147,7 +147,19 @@ if proof.output_commitment0 != *c_pay {
 A supplier's commitment, `c_pay`, is the fingerprint of the pool note that would pay its quote: its
 price, to its key. The pool proves that the payment creates the note it declares, so comparing the
 two fingerprints is enough to know the amount and the recipient are right without seeing either.
-The module knows nothing about purchases, so other contracts can use it as it is.
+
+Two parts of the contract are crates that know nothing about purchases. Any Soroban contract can import them with Cargo,
+without copying files:
+
+```toml
+committed-payment = { git = "https://github.com/JaDi03/terna" }
+drand-quicknet = { git = "https://github.com/JaDi03/terna" }
+```
+
+- [`committed-payment`](contracts/committed-payment/README.md): a private payment of an exact amount to an exact recipient.
+- [`drand-quicknet`](contracts/drand-quicknet/README.md): a time lock that opens with a drand signature.
+
+Each README has an example and its limits.
 
 Requirements: Rust installed with [rustup](https://rustup.rs) (it fetches the toolchain pinned in
 `rust-toolchain.toml`). Building the wasm also needs the
@@ -155,13 +167,13 @@ Requirements: Rust installed with [rustup](https://rustup.rs) (it fetches the to
 to get the hash in `deployments/testnet/rfq.json`.
 
 ```bash
-pnpm test:contracts                             # cargo test -p terna-rfq --locked
+pnpm test:contracts                             # cargo test --workspace --locked
 stellar contract build --package terna-rfq      # writes target/wasm32v1-none/release/terna_rfq.wasm
 ```
 
 The tests use a simulated pool that moves the token but does not check proofs, a real drand
-beacon, and real award proofs checked by the real verifier contract. The pool interface and the
-verifier are in `contracts/terna-rfq/vendor` with their source and hash.
+beacon, and real award proofs checked by the real verifier contract. The pool interface
+is in `contracts/committed-payment/vendor` and the verifier in `contracts/terna-rfq/vendor`, with their source and hash.
 
 ## Award circuit
 
@@ -268,4 +280,7 @@ live for longer.
 
 ## License
 
-[MIT](LICENSE)
+- Terna's own code is [MIT](LICENSE). The Stellar Private Payments components (Nethermind), including the client patch in
+  `vendor/spp-sdk/`, are under Apache-2.0.
+- The circuits compiled with circomlib include LGPL-3.0 code. Their licenses and sources are in
+  `apps/web/public/spp/dist/`, and the source of the award circuit in `circuits/terna-award/`.

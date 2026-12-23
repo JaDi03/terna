@@ -11,6 +11,8 @@ crate-type = ["cdylib", "rlib"]
 doctest = false
 
 [dependencies]
+committed-payment = { path = "../committed-payment" }
+drand-quicknet = { path = "../drand-quicknet" }
 soroban-sdk = { workspace = true, features = ["hazmat-crypto"] }
 soroban-poseidon = "30.0.0"
 

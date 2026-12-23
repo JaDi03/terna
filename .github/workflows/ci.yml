@@ -53,5 +53,5 @@ jobs:
       # rustup reads rust-toolchain.toml and installs the pinned toolchain
       - run: rustup toolchain install
       - run: cargo fmt --all --check
-      - run: cargo clippy -p terna-rfq --all-targets --locked -- -D warnings
-      - run: cargo test -p terna-rfq --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked

@@ -1,5 +1,9 @@
+#![no_std]
 //! drand quicknet beacon check (https://api.drand.sh/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971/info):
 //! scheme bls-unchained-g1-rfc9380, signatures on G1, public key on G2.
+
+#[cfg(test)]
+mod test;
 
 use soroban_sdk::{
     crypto::bls12_381::{Bls12381G1Affine, Bls12381G2Affine},
@@ -51,8 +55,7 @@ pub fn first_round_at_or_after(ts: u64) -> u64 {
     (ts - GENESIS_TIME).div_ceil(PERIOD) + 1
 }
 
-/// Publication time of `round`.
-#[cfg(test)]
+/// Publication time of `round`. The first round is 1.
 pub fn round_time(round: u64) -> u64 {
     GENESIS_TIME + (round - 1) * PERIOD
 }

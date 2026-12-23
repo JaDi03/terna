@@ -1,0 +1,16 @@
+[package]
+name = "committed-payment"
+version = "0.1.0"
+description = "Lets a Soroban contract demand a private payment of an exact amount to an exact recipient, through a Stellar Private Payments pool."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
