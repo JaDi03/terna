@@ -10,8 +10,11 @@ in full.
 Work in progress. The private USDC pool and the RFQ contract are deployed on Testnet (contract IDs in
 `deployments/testnet/spp-deployments.json` and `deployments/testnet/rfq.json`), with the circuit that proves each
 award. The client library (`packages/client`) holds what the app will do with them: a company's keys, sealed
-quotes, awards, private payments and withdrawals, and the auditor's checks, verdicts and signatures. The app
-does not exist yet. Each part is added with its own change, and this README is updated with it.
+quotes, awards, private payments and withdrawals, and the auditor's checks, verdicts and signatures. The server
+(`apps/server`) opens the accounts and pays the network fees, so a company needs no wallet and no XLM. It
+closes each RFQ after its deadline, expires it when the buyer decides nothing in 7 days, so deposits can go
+back, and keeps the contract's events, which the public RPC forgets after about 7 days. The web app does not
+exist yet. Each part is added with its own change, and this README is updated with it.
 
 The price a supplier asks for is its **quote**. The code and the contract call it a `bid`, and the security
 deposit a `bond`.
@@ -22,13 +25,26 @@ Requirements: Node 24 and pnpm 11 (see `.nvmrc` and `packageManager` in `package
 
 ```bash
 pnpm install
+pnpm setup:testnet   # once: creates .env with a funded Testnet account and a free relayer key
+pnpm dev             # the server on http://127.0.0.1:8787
+```
+
+There is no web app to open yet. To see that the server works, open http://127.0.0.1:8787/api/events: `until` is
+the last Testnet ledger it has read, and it grows every minute. The server never receives a company's keys, a price or a
+readable request. Its own two keys stay in `.env`, and what it keeps in `apps/server/data`. If Testnet was reset or
+that account ran out of XLM, empty `SPONSOR_SECRET` in `.env` and run `pnpm setup:testnet` again.
+
+To check a change:
+
+```bash
 pnpm lint
 pnpm typecheck
 pnpm test:client
+pnpm test:server
 ```
 
-There is no app to start yet. The library's tests use simulated companies and a simulated
-chain. They seal quotes with the real drand network, so they need internet, and they send no transactions.
+The tests use simulated companies and a simulated chain. The library's seal quotes with the real drand network,
+so they need internet, and they send no transactions.
 
 `packages/client/src/generated` is the typed client of the RFQ contract. After deploying a contract
 with a new interface, regenerate it with `packages/client/scripts/generate-contract.sh testnet`
