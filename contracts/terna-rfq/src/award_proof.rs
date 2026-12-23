@@ -1,9 +1,8 @@
 //! ZK Award Proof: checks, without seeing a price, that the winner holds the lowest valid bid
 //! within the ceiling, or that no valid bid fits under it. Circuit: `circuits/terna-award`.
 
+use committed_payment::spp::Groth16Proof;
 use soroban_sdk::{contractclient, Address, Env, Vec, U256};
-
-use crate::spp::Groth16Proof;
 
 /// Bid slots of the circuit. A slot is the bidder's position in the RFQ's invitation list.
 pub const SLOTS: u32 = 10;

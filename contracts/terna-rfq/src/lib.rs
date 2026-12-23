@@ -10,11 +10,8 @@
 
 mod award_proof;
 mod bond;
-mod committed_payment;
-mod drand;
 mod errors;
 mod events;
-mod spp;
 mod types;
 
 #[cfg(test)]
@@ -27,11 +24,12 @@ use soroban_sdk::{
     U256,
 };
 
+pub use committed_payment::spp::{ExtData, Groth16Proof, Proof};
 pub use errors::Error;
-pub use spp::{ExtData, Groth16Proof, Proof};
 pub use types::{Audit, Bid, BondState, Config, Rfq, Sealed, Status, Supplier};
 
 use award_proof::{Claim, Statement};
+use drand_quicknet as drand;
 use events::*;
 use types::DataKey;
 

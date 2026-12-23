@@ -1,6 +1,5 @@
+use committed_payment::PaymentError;
 use soroban_sdk::contracterror;
-
-use crate::committed_payment::PaymentError;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]

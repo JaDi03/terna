@@ -4,6 +4,7 @@
 //! second output of a bond withdrawal, a note of zero, has to carry the tag of its bid: a proof
 //! made for one bid cannot fund another.
 
+use committed_payment::spp::{self, ExtData, Proof};
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     crypto::bn254::Bn254Fr,
@@ -16,7 +17,6 @@ use soroban_poseidon::{Poseidon2Config, Poseidon2Sponge};
 
 use crate::{
     errors::Error,
-    spp::{self, ExtData, Proof},
     types::{Config, DataKey},
 };
 
