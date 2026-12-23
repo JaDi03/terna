@@ -40,10 +40,10 @@ describe("sealed box", () => {
 describe("isAccountOpening", () => {
   const sponsor = Keypair.random().publicKey();
   const account = Keypair.random().publicKey();
-  const build = (source: string, destination: string, extra = false) => {
+  const build = (source: string, destination: string, extra = false, payer?: string) => {
     const builder = new TransactionBuilder(new Account(source, "1"), { fee: "100", networkPassphrase: "test" })
-      .addOperation(Operation.beginSponsoringFutureReserves({ sponsoredId: account }))
-      .addOperation(Operation.createAccount({ destination, startingBalance: "0" }))
+      .addOperation(Operation.beginSponsoringFutureReserves({ sponsoredId: account, ...(payer && { source: payer }) }))
+      .addOperation(Operation.createAccount({ destination, startingBalance: "0", ...(payer && { source: payer }) }))
       .addOperation(Operation.endSponsoringFutureReserves({ source: account }));
     if (extra) builder.addOperation(Operation.accountMerge({ destination: sponsor, source: account }));
     return builder.setTimeout(60).build();
@@ -54,6 +54,9 @@ describe("isAccountOpening", () => {
     expect(isAccountOpening(build(sponsor, account, true), account)).toBe(false);
     expect(isAccountOpening(build(account, account), account)).toBe(false);
     expect(isAccountOpening(build(sponsor, sponsor), account)).toBe(false);
+    const sender = Keypair.random().publicKey();
+    expect(isAccountOpening(build(sender, account, false, sponsor), account)).toBe(true);
+    expect(isAccountOpening(build(sender, account, false, account), account)).toBe(false);
   });
 
   it("lets the account accept USDC only when asked, and no other token", () => {

@@ -1,7 +1,11 @@
+import { rpc } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
 import { Client, type Bid, type Rfq } from "./generated/terna-rfq.ts";
 import { fromHex, toHex } from "./hex.ts";
 import type { Network } from "./network.ts";
+
+/** A node that takes a question and never answers counts as one that is down. */
+const ANSWER_MS = 15_000;
 
 /** Where an RFQ stands for a person reading it; the contract status alone does not say if time is up. */
 export type Phase = "open" | "opening" | "closed" | "awarded" | "paid" | "void" | "cancelled";
@@ -74,6 +78,7 @@ export class RfqReader {
       contractId: network.rfqContract,
       networkPassphrase: network.passphrase,
       rpcUrl: network.rpcUrl,
+      server: new rpc.Server(network.rpcUrl, { timeout: ANSWER_MS }),
     });
   }
 

@@ -33,6 +33,28 @@ importers:
         specifier: 8.76.0
         version: 8.76.0(eslint@10.17.0)(typescript@6.0.3)
 
+  apps/server:
+    dependencies:
+      '@hono/node-server':
+        specifier: 2.1.13
+        version: 2.1.13(hono@5.0.3)
+      '@openzeppelin/relayer-plugin-channels':
+        specifier: 0.21.1
+        version: 0.21.1
+      '@stellar/stellar-sdk':
+        specifier: 17.5.0
+        version: 17.5.0
+      '@terna/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      hono:
+        specifier: 5.0.3
+        version: 5.0.3
+    devDependencies:
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5))
+
   circuits/terna-award:
     devDependencies:
       snarkjs:
@@ -62,6 +84,12 @@ importers:
         version: 5.1.2(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5))
 
 packages:
+
+  '@actions/exec@1.1.1':
+    resolution: {integrity: sha512-+sCcHHbVdk93a0XT19ECtO/gIXoxvdsgQLzb2fE2/5sIZmWQuluYyjPQtrtTHdU1YzTZ7bAPN4sITq2xi1679w==}
+
+  '@actions/io@1.1.3':
+    resolution: {integrity: sha512-wi9JjgKLYS7U/z8PPbco+PvTb/nRWjeoFlJ1Qer83k/3C5PHQi28hiVdeE2kHXmIL99mQFawx8qt/JPjZilJ8Q==}
 
   '@babel/code-frame@7.29.20':
     resolution: {integrity: sha512-ftjFDL2cqMzvvK/x59SijatQjZM4E3T3bPdE7SyLerjEKvoVwQ6KZHGNqadPM75GWCIWNf6oH5HhF+0zP1bVIA==}
@@ -154,6 +182,12 @@ packages:
       '@noble/hashes':
         optional: true
 
+  '@hono/node-server@2.1.13':
+    resolution: {integrity: sha512-/GunSCimhJKMmv3jREzs5qk1DlWxjETtyxlqsQBSEsG7LUUeVpD2VEwrDsCqU4jdedRodnhJpOHW/64iugnQiw==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      hono: ^4 || ^5.0.0-0
+
   '@hpke/common@1.13.0':
     resolution: {integrity: sha512-PqaJR89RWJQmt/WOGuBLrcrtXtEMbWu91XIbxDjKDTDgKvqvhlxOzQ9BAf9a0Q+yqqbTtQ0pK6KUyVi2WMehbA==}
     engines: {node: '>=16.0.0'}
@@ -231,6 +265,14 @@ packages:
   '@noble/hashes@2.5.1':
     resolution: {integrity: sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g==}
     engines: {node: '>= 20.19.0'}
+
+  '@openzeppelin/relayer-plugin-channels@0.21.1':
+    resolution: {integrity: sha512-nCRPwLXlLcp6Z/quCpgpjz5PVARCPRiZatiECvhJqOebEV3fyDeS0aYiATjWxFUwuM69jKC0UzsXqJ00rkPK7w==}
+    engines: {node: '>=22.18.0', npm: use pnpm, pnpm: '>=9', yarn: use pnpm}
+
+  '@openzeppelin/relayer-sdk@1.11.0':
+    resolution: {integrity: sha512-kei/DgrWEFUl54xV1zcK5GlpuldEl1QQAoXe8XTD3ouSKKkby2Gb62gMUzzxVr/WuLMbLh3CXCWEDGeG6teFEQ==}
+    engines: {node: '>=22.14.0', npm: use pnpm, pnpm: '>=9', yarn: use pnpm}
 
   '@oxc-project/types@0.163.0':
     resolution: {integrity: sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w==}
@@ -767,6 +809,10 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
+  hono@5.0.3:
+    resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
+    engines: {node: '>=22.12.0'}
+
   hookified@1.15.1:
     resolution: {integrity: sha512-MvG/clsADq1GPM2KGo2nyfaWVyn9naPiXrqIe4jYjXNZQt238kWyOGrsyc/DmRAQ+Re6yeo6yX/yoNCG5KAEVg==}
 
@@ -1206,6 +1252,12 @@ packages:
 
 snapshots:
 
+  '@actions/exec@1.1.1':
+    dependencies:
+      '@actions/io': 1.1.3
+
+  '@actions/io@1.1.3': {}
+
   '@babel/code-frame@7.29.20':
     dependencies:
       '@babel/helper-validator-identifier': 7.29.20
@@ -1303,6 +1355,10 @@ snapshots:
     optionalDependencies:
       '@noble/hashes': 2.5.1
 
+  '@hono/node-server@2.1.13(hono@5.0.3)':
+    dependencies:
+      hono: 5.0.3
+
   '@hpke/common@1.13.0': {}
 
   '@hpke/core@1.10.1':
@@ -1367,6 +1423,23 @@ snapshots:
   '@noble/hashes@1.8.2': {}
 
   '@noble/hashes@2.5.1': {}
+
+  '@openzeppelin/relayer-plugin-channels@0.21.1':
+    dependencies:
+      '@actions/exec': 1.1.1
+      '@openzeppelin/relayer-sdk': 1.11.0
+      '@stellar/stellar-sdk': 17.5.0
+      axios: 1.22.0
+    transitivePeerDependencies:
+      - debug
+      - supports-color
+
+  '@openzeppelin/relayer-sdk@1.11.0':
+    dependencies:
+      axios: 1.22.0
+    transitivePeerDependencies:
+      - debug
+      - supports-color
 
   '@oxc-project/types@0.163.0': {}
 
@@ -1911,6 +1984,8 @@ snapshots:
   hasown@2.0.4:
     dependencies:
       function-bind: 1.1.2
+
+  hono@5.0.3: {}
 
   hookified@1.15.1: {}
 

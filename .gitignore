@@ -18,6 +18,9 @@ coverage/
 .env.*
 !.env.example
 
+# server database
+apps/server/data/
+
 # logs
 *.log
 

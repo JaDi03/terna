@@ -1,0 +1,25 @@
+{
+  "name": "@terna/server",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Opens sponsored accounts and pays the network fees, so companies need no wallet or XLM.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=../../.env --watch src/main.ts",
+    "start": "node --env-file-if-exists=../../.env src/main.ts",
+    "setup:testnet": "node scripts/setup-testnet.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.13",
+    "@openzeppelin/relayer-plugin-channels": "0.21.1",
+    "@stellar/stellar-sdk": "17.5.0",
+    "@terna/client": "workspace:*",
+    "hono": "5.0.3"
+  },
+  "devDependencies": {
+    "vitest": "5.1.2"
+  }
+}

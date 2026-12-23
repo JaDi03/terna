@@ -52,9 +52,9 @@ export function isAccountOpening(transaction: Transaction, account: string, usdc
     transaction.operations.at(-1) === end &&
     transaction.source !== account &&
     begin?.type === "beginSponsoringFutureReserves" &&
-    begin.source === undefined &&
+    begin.source !== account &&
     begin.sponsoredId === account &&
-    (!create || (create.source === undefined && create.destination === account)) &&
+    (!create || (create.source !== account && create.destination === account)) &&
     end?.type === "endSponsoringFutureReserves" &&
     end.source === account
   );

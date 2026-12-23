@@ -10,6 +10,7 @@ export { bondTagNote } from "./bond-tag.ts";
 export { bidContext, fitsNote, openBid, sealBid, type BidSecret } from "./bid-envelope.ts";
 export { Awarder, AwardError, type AwardInputs, type AwardProblem, type AwardProver, type AwardStage } from "./award.ts";
 export { closeSignature, publishedAt } from "./drand.ts";
+export { awardEnds } from "./lapse.ts";
 export { lowestBids, openBids, type BidStanding, type OpenedBid } from "./open-bids.ts";
 export { ContractCaller, type CallResult, type CallStage } from "./contract-call.ts";
 export { BidError, BidSubmitter, type BidProblem, type BidStage } from "./submit-bid.ts";
