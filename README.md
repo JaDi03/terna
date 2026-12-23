@@ -22,7 +22,8 @@ award. Each part is added with its own change, and this README is updated with i
 - **A supplier** sends a sealed quote with a security deposit, and takes the deposit back once the RFQ is decided.
 - **The auditor** opens the quotes of a closed RFQ and its document with its own key, reads the real payment from the pool, sees the
   verdict and rules on each quote marked invalid. Once the verdict is final it downloads a confidential report with every
-  price and a public record without prices or amounts, and signs the hashes of both, which the contract stores. The page
+  price and a public record without prices or amounts, and signs the hashes of both, which the contract stores. When the
+  decision needed an award proof, both files say what it proves, among which quotes, and the contract and transaction that checked it. The page
   also compares the prices of the latest RFQs and points out patterns that can mean collusion.
 
 The server (`apps/server`) opens the accounts and pays the network fees, so a company needs no wallet and no XLM. It
