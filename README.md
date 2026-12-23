@@ -280,4 +280,7 @@ live for longer.
 
 ## License
 
-[MIT](LICENSE)
+- Terna's own code is [MIT](LICENSE). The Stellar Private Payments components (Nethermind), including the client patch in
+  `vendor/spp-sdk/`, are under Apache-2.0.
+- The circuits compiled with circomlib include LGPL-3.0 code. Their licenses and sources are in
+  `apps/web/public/spp/dist/`, and the source of the award circuit in `circuits/terna-award/`.
