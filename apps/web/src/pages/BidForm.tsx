@@ -97,7 +97,7 @@ export function BidForm({ keys, rfq, bidders, readable, onBid }: Props) {
     try {
       setTransaction((await bidder.submit(keys, pool.wallet, rfq, price, setStage)) ?? "");
       onBid();
-      // The bid is in whatever happens here; the balance page can read it again
+      // The bid is in whatever happens here; the wallet can read it again
       await refresh().catch(() => undefined);
     } catch (error) {
       setProblem(explain(error));
@@ -115,7 +115,7 @@ export function BidForm({ keys, rfq, bidders, readable, onBid }: Props) {
         <p className="pending">Opening your private balance…</p>
       ) : (
         <p>
-          Your private balance is not open. <Link to="/balance">See why</Link>
+          Your private balance is not open. <Link to="/wallet">See why</Link>
         </p>
       );
   } else if (price === null) {

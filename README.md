@@ -112,9 +112,9 @@ Open http://localhost:5173. Signing in needs a browser whose passkeys can keep a
 Chrome on Windows 10. To see that it works:
 
 1. Open **RFQs**. The list comes from the contract on Testnet, and the page says so when no RFQ has been created yet.
-2. Choose **Sign in**, then **Create a passkey**. The page shows your company's ID and its Stellar account, and they
-   are the same every time you sign in with that passkey.
-3. Under them you see **Apply as a supplier**. It only appears when both the server and the contract answer.
+2. Choose **Sign in**, then **Create a passkey**. The page shows your company's ID, which is the same every time you sign
+   in with that passkey.
+3. Under it you see **Apply as a supplier**. It only appears when both the server and the contract answer.
 
 A new supplier has to be approved by the admin of the contract, and only the auditor can open an audit. To do both
 yourself, [deploy your own contracts](docs/deploy.md).

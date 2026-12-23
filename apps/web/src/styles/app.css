@@ -351,6 +351,30 @@ h3 {
   font-family: var(--sans);
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.facts .button {
+  margin-top: 12px;
+}
+
+.facts .problem {
+  margin-top: 12px;
+  font-family: var(--sans);
+}
+
+.page > .facts + .button,
+.page > .form + .button,
+.page > .notice + .button {
+  margin-top: 40px;
+}
+
 .form .facts {
   margin: 0 0 24px;
 }

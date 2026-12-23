@@ -290,7 +290,7 @@ function Award({ keys, rfq, opened, lowest, name, onDecided }: AwardProps) {
         <p className="pending">Preparing the award…</p>
       ) : (
         <p>
-          The award is proven with your private balance open. <Link to="/balance">See why it is not</Link>
+          The award is proven with your private balance open. <Link to="/wallet">See why it is not</Link>
         </p>
       );
   } else {

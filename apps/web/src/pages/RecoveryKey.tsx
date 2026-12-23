@@ -1,6 +1,6 @@
 import { companyId, deriveCompanyKeys } from "@terna/client";
-import { useState } from "react";
 import { markRecoverySaved } from "../session/recovery.ts";
+import { CopyButton } from "../ui/CopyButton.tsx";
 import { RecoveryKeyField } from "../ui/RecoveryKeyField.tsx";
 import { save } from "../ui/save.ts";
 
@@ -27,18 +27,6 @@ interface Props {
 
 /** Asked once, before any money comes in: without this key a lost passkey is lost money. */
 export function SaveRecoveryKey({ company, recoveryKey, onSaved }: Props & { onSaved: () => void }) {
-  const [copied, setCopied] = useState(false);
-  const [problem, setProblem] = useState("");
-
-  const copy = async () => {
-    setProblem("");
-    try {
-      await navigator.clipboard.writeText(recoveryKey);
-      setCopied(true);
-    } catch {
-      setProblem("The browser did not let Terna copy it. Download it instead.");
-    }
-  };
   const check = async (secret: Uint8Array<ArrayBuffer>) => {
     if (companyId(await deriveCompanyKeys(secret)) !== company) return "That recovery key belongs to another company.";
     markRecoverySaved(company);
@@ -57,13 +45,8 @@ export function SaveRecoveryKey({ company, recoveryKey, onSaved }: Props & { onS
         <button type="button" className="button button--primary" onClick={() => { download(company, recoveryKey); }}>
           Download recovery key
         </button>
-        <button type="button" className="button" onClick={() => void copy()}>
-          {copied ? "Copied" : "Copy it"}
-        </button>
+        <CopyButton text={recoveryKey} label="Copy it" otherwise="Download it instead." />
       </div>
-      <p className="problem" role="alert">
-        {problem}
-      </p>
       <h3>Then check that you have it</h3>
       <RecoveryKeyField action="Check the key" onKey={check} />
     </div>

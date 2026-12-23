@@ -13,6 +13,8 @@ import { caller, network, server, transactionUrl, withdrawals } from "../chain.t
 import { hasSavedRecovery } from "../session/recovery.ts";
 import { usePool, type PoolState } from "../session/pool.ts";
 import { useSession } from "../session/session.ts";
+import { CopyButton } from "../ui/CopyButton.tsx";
+import { Fact } from "../ui/Fact.tsx";
 import { explain } from "../ui/problems.ts";
 import { Stages } from "../ui/Stages.tsx";
 import { useLoad } from "../ui/useLoad.ts";
@@ -29,13 +31,13 @@ const STAGES: Record<DepositStage, string> = {
 
 const FAUCET = "https://faucet.circle.com";
 
-export function Balance() {
+export function Wallet() {
   const { session, recoveryKey } = useSession();
   if (!session || !recoveryKey) {
     return (
       <section className="page">
-        <h1>Balance</h1>
-        <p className="lead">Sign in to see your company's private balance.</p>
+        <h1>Wallet</h1>
+        <p className="lead">Sign in to see your company's money.</p>
         <Link className="button button--primary" to="/company">
           Sign in
         </Link>
@@ -56,7 +58,8 @@ function Funds({ keys, recoveryKey }: { keys: CompanyKeys; recoveryKey: string }
 
   return (
     <section className="page">
-      <h1>Balance</h1>
+      <h1>Wallet</h1>
+      <h2>Private balance</h2>
       <Private pool={pool} onRetry={() => void refresh()} />
       {available.state === "failed" && (
         <div className="notice" role="alert">
@@ -74,25 +77,26 @@ function Funds({ keys, recoveryKey }: { keys: CompanyKeys; recoveryKey: string }
         <>
           <h2>Add funds</h2>
           <p className="lead">
-            Send USDC on Stellar to this address, then move it to your private balance.{" "}
+            Send USDC on Stellar to your deposit address, then move it to your private balance.{" "}
             <a href={FAUCET} target="_blank" rel="noreferrer">
               Get test USDC
             </a>
           </p>
+          <dl className="facts facts--long">
+            <Fact label="Deposit address">
+              {address}
+              <small>Only to add funds. Your purchases and quotes never use it.</small>
+              <CopyButton text={address} label="Copy address" otherwise="Select it and copy it by hand." />
+            </Fact>
+            <Fact label="Not private yet">
+              {formatUsdc(available.value)} USDC
+              <small>Received at your deposit address. Your private balance does not include it yet.</small>
+            </Fact>
+          </dl>
           <p className="lead">
-            Anyone can see this deposit, but not what you do with the money later. A round amount, added days before you
+            Anyone can see a deposit, but not what you do with the money later. A round amount, added days before you
             need it, keeps your quotes and payments apart from it.
           </p>
-          <dl className="facts facts--long">
-            <div>
-              <dt>Your deposit address</dt>
-              <dd>{address}</dd>
-            </div>
-            <div>
-              <dt>Received, not private yet</dt>
-              <dd>{formatUsdc(available.value)} USDC</dd>
-            </div>
-          </dl>
           {pool.state === "ready" && (
             <Deposit
               keys={keys}
@@ -166,9 +170,9 @@ function Activate({ keys, onDone }: { keys: CompanyKeys; onDone: () => void }) {
 
   return (
     <>
-      <p className="lead">Activate your balance to receive USDC. It is free.</p>
+      <p className="lead">Activate your wallet to receive USDC. It is free.</p>
       <button type="button" className="button button--primary" disabled={busy} onClick={() => void activate()}>
-        {busy ? "Activating…" : "Activate balance"}
+        {busy ? "Activating…" : "Activate wallet"}
       </button>
       <p className="problem" role="alert">
         {problem}
