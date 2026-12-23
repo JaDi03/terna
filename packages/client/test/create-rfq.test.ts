@@ -5,12 +5,17 @@ import { RfqCreator } from "../src/create-rfq.ts";
 import { fromHex } from "../src/hex.ts";
 import { companyId, deriveCompanyKeys } from "../src/keys.ts";
 import { testnet } from "../src/network.ts";
-import type { TernaServer } from "../src/server.ts";
+import type { RfqReader } from "../src/rfq.ts";
+import type { SupplierContact, TernaServer } from "../src/server.ts";
 
 // Chain and server are stand-ins: `rfqs` is what the contract holds
+const options = vi.hoisted((): unknown[] => []);
 const chain = vi.hoisted(() => ({ rfqs: [] as { request_hash: Uint8Array; buyer_identity: Uint8Array }[], down: false }));
 vi.mock("../src/generated/terna-rfq.ts", () => ({
   Client: class {
+    constructor(given: unknown) {
+      options.push(given);
+    }
     get_rfq_count = () => (chain.down ? Promise.reject(new TypeError("fetch failed")) : Promise.resolve({ result: BigInt(chain.rfqs.length) }));
     get_rfq = ({ rfq_id }: { rfq_id: bigint }) => Promise.resolve({ result: { unwrap: () => chain.rfqs[Number(rfq_id) - 1] } });
     create_rfq = () =>
@@ -32,6 +37,8 @@ const asked = () => ({ document, suppliers: [], closesAt: new Date(), bond: 10_0
 const relay = vi.fn(() => Promise.resolve({ status: "sent", hash: "aa" }));
 let hashes: string[];
 let creator: RfqCreator;
+const approved = new Map([["01", "Acme"]]);
+const witness = { supplierNames: () => Promise.resolve(approved) } as unknown as RfqReader;
 const create = () => creator.create(buyer, asked(), () => undefined);
 const land = (hash = "", keys = buyer) => chain.rfqs.push({ request_hash: fromHex(hash), buyer_identity: fromHex(companyId(keys)) });
 
@@ -42,7 +49,7 @@ beforeEach(() => {
   relay.mockClear();
   outcome.mockReset();
   const saveRequest = (hash: string) => Promise.resolve(void hashes.push(hash));
-  creator = new RfqCreator(testnet, { saveRequest, openAccount: () => Promise.resolve(), relay } as unknown as TernaServer);
+  creator = new RfqCreator(testnet, { saveRequest, openAccount: () => Promise.resolve(), relay } as unknown as TernaServer, { witnesses: [witness] } as unknown as RfqReader);
 });
 afterEach(() => {
   expect(hashes.length).toBe(relay.mock.calls.length);
@@ -78,4 +85,14 @@ it("does not take the RFQ of somebody who copied the request hash", async () => 
 it("says it was refused when its signature ran out and the chain does not have it", async () => {
   outcome.mockResolvedValue({ status: "expired" });
   await expect(create()).rejects.toThrow("refused");
+});
+
+it("invites nobody under a name a second node does not give", async () => {
+  const supplier: SupplierContact = { identity: "01", name: "Acme Ltd", encryptionKey: "00" };
+  await expect(creator.create(buyer, { ...asked(), suppliers: [supplier] }, () => undefined)).rejects.toThrow("second node");
+  expect(hashes).toEqual([]);
+});
+
+it("does not wait for ever for a node that never answers", () => {
+  expect(options.at(-1)).toHaveProperty("server.httpClient.defaults.timeout", 15_000);
 });

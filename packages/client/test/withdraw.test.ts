@@ -1,4 +1,4 @@
-import { Keypair, scValToNative, type xdr } from "@stellar/stellar-sdk";
+import { Keypair, scValToNative, StrKey, type xdr } from "@stellar/stellar-sdk";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { CallResult, ContractCaller } from "../src/contract-call.ts";
 import { deriveCompanyKeys, type CompanyKeys } from "../src/keys.ts";
@@ -16,17 +16,22 @@ let keys: CompanyKeys;
 let notes: Note[];
 let answers: CallResult[];
 let trusted: string[];
+let isDown: boolean;
 const spent = vi.fn<() => Promise<boolean>>();
 const proveJoin = vi.fn<PoolWallet["proveJoin"]>();
 const proveSpend = vi.fn<PoolWallet["proveSpend"]>();
 const openAccount = vi.fn<TernaServer["openAccount"]>();
 const call = vi.fn<(contract: string, method: string, args: xdr.ScVal[], signer: Keypair) => Promise<CallResult>>();
 const wallet = { notes: () => Promise.resolve(notes), proveJoin, proveSpend } as unknown as PoolWallet;
-const getAssetBalance = (account: string) => Promise.resolve(trusted.includes(account) ? { balanceEntry: { amount: "0" } } : {});
+const getLedgerEntries = (key: xdr.LedgerKey) => {
+  if (isDown) return Promise.reject(new Error("the network is down"));
+  if (key.type !== "trustline" || !trusted.includes(StrKey.encodeEd25519PublicKey(key.trustLine.accountId.ed25519.value))) return Promise.resolve({ entries: [] });
+  return Promise.resolve({ entries: [{ val: { type: "trustline", value: { balance: 3n } } }] });
+};
 const withdrawer = new Withdrawer(
   testnet,
   { openAccount } as unknown as TernaServer,
-  { call, rpc: { getAssetBalance } } as unknown as ContractCaller,
+  { call, rpc: { getLedgerEntries } } as unknown as ContractCaller,
 );
 const withdraw = (amount = 5n, to = recipient) => withdrawer.withdraw(keys, wallet, to, amount, () => undefined);
 const signers = () => new Set(call.mock.calls.flatMap(([, , args, signer]) => [signer.publicKey(), args[2] && String(scValToNative(args[2]))]));
@@ -37,6 +42,7 @@ beforeAll(async () => {
 beforeEach(() => {
   notes = [note("a", 9n), note("b", 7n)];
   answers = [{ status: "confirmed", transaction: "tx" }];
+  isDown = false;
   trusted = [recipient, keys.account.publicKey()];
   spent.mockReset().mockResolvedValue(false);
   proveJoin.mockReset().mockResolvedValue(null);
@@ -69,6 +75,11 @@ it("refuses an address that cannot receive the money before anything is opened o
   await expect(withdraw(17n)).rejects.toThrow("not-enough");
   expect(openAccount).not.toHaveBeenCalled();
   expect(call).not.toHaveBeenCalled();
+});
+
+it("does not take a network that is down for an address that cannot receive", async () => {
+  isDown = true;
+  await expect(withdraw()).rejects.toThrow("the network is down");
 });
 
 it("warns about what would connect the withdrawal with the company", async () => {

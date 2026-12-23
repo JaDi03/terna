@@ -1,7 +1,7 @@
 export { CreateError, RfqCreator, type CreatedRfq, type CreateProblem, type CreateStage } from "./create-rfq.ts";
 export { auditorEncryptionSeed } from "./auditor-key.ts";
 export { AuditorKeyError, auditorKeys, auditorKeysFromFile, AuditSigner, type AuditAnswer, type AuditorKeyProblem, type AuditorKeys, type SigningKeys } from "./audit-signer.ts";
-export { rulingMessage, type AuditedBid, type AuditResult, type Decision, type Finding, type FindingKind, type Verdict } from "./audit.ts";
+export { readDecision, rulingMessage, type AuditedBid, type AuditResult, type Decision, type Finding, type FindingKind, type Verdict } from "./audit.ts";
 export { anchorMessage, auditFromChain, type AuditFiles, type FullAudit } from "./audit-report.ts";
 export { type PoolPayment } from "./pool-view.ts";
 export { findStrays, strayMessage, type SignedStray, type Stray } from "./stray.ts";
@@ -23,6 +23,7 @@ export { ceilingCommitment, noteCommitment, randomElement } from "./poseidon2.ts
 export { RfqReader, type BidView, type Phase, type RfqView } from "./rfq.ts";
 export { canTakeDeposit, rulingEnds, SettleError, Settler, type SettleProblem, type SettleStage } from "./settle.ts";
 export { depositToPool, joinNotes, noteInPool, notesToJoin, notesToPay, notesToSpend, PoolError, usdcBalance, type EarlierProof, type Note, type Payment, type PoolProblem, type PoolProof, type PoolWallet, type SpendingProof } from "./private-pool.ts";
+export { WitnessError } from "./witness.ts";
 export { WithdrawError, Withdrawer, type WithdrawProblem, type WithdrawRisk, type WithdrawStage } from "./withdraw.ts";
 export { readRecoveryKey, RecoveryKeyError, recoveryKeyOf, type RecoveryProblem } from "./recovery-key.ts";
 export { encryptionKeyOf } from "./sealed-box.ts";

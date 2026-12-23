@@ -1,71 +1,160 @@
 import { scValToNative, type Keypair, type xdr } from "@stellar/stellar-sdk";
 import { mainnetClient, roundAt } from "tlock-js";
-import { expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CallResult, ContractCaller } from "../src/contract-call.ts";
-import { fromHex } from "../src/hex.ts";
-import { companyId, deriveCompanyKeys } from "../src/keys.ts";
+import { companyId, deriveCompanyKeys, type CompanyKeys } from "../src/keys.ts";
 import { testnet } from "../src/network.ts";
 import type { PoolWallet } from "../src/private-pool.ts";
+import type { BidView, RfqReader, RfqView } from "../src/rfq.ts";
 import { encryptionKeyOf } from "../src/sealed-box.ts";
 import type { TernaServer } from "../src/server.ts";
 import { BidSubmitter } from "../src/submit-bid.ts";
 
-const chain = vi.hoisted(() => ({ rfq: {} }));
-vi.mock("../src/generated/terna-rfq.ts", () => ({
-  Client: class {
-    get_rfq = () => Promise.resolve({ result: { unwrap: () => chain.rfq } });
-    get_bids = () => Promise.resolve({ result: { unwrap: () => [] } });
-  },
-}));
+const closesAt = new Date(Math.ceil(Date.now() / 1000) * 1000 + 10 * 60_000);
+const PRICE = 50_000_000n;
+// Any XDR value: the stand-in contracts do not read the proof
+const proof = { proof: "AAAAAQ==", extData: "AAAAAQ==" };
+
+let supplier: CompanyKeys;
+let rfq: RfqView;
+/** What each node says, the witness second. */
+let nodes: [RfqView, RfqView | Error];
+let bids: BidView[];
+let answers: CallResult[];
+let steps: string[];
+let signers: string[];
+const spent = vi.fn<() => Promise<boolean>>();
+const proveJoin = vi.fn<PoolWallet["proveJoin"]>();
+const joinOnce = { ...proof, spent: () => Promise.resolve(true) };
+
+const nodeOf = (at: 0 | 1, witnesses: RfqReader[]) =>
+  ({
+    witnesses,
+    rfq: () => {
+      const said = nodes[at];
+      return said instanceof Error ? Promise.reject(said) : Promise.resolve(said);
+    },
+    bids: () => Promise.resolve(bids),
+  }) as unknown as RfqReader;
+const wallet = {
+  noteKey: 1001n,
+  noteEncryptionKey: new Uint8Array(1216).fill(7),
+  proveJoin,
+  proveSpend: () => Promise.resolve({ ...proof, spent }),
+} as unknown as PoolWallet;
+const call = (_contract: string, method: string, args: xdr.ScVal[], signer: Keypair): Promise<CallResult> => {
+  steps.push(method);
+  signers.push(signer.publicKey());
+  if (method === "transact" && args[2]) signers.push(String(scValToNative(args[2])));
+  return Promise.resolve((method === "submit_bid" ? answers.shift() : undefined) ?? { status: "confirmed", transaction: "tx" });
+};
+const openAccount = () => {
+  steps.push("openAccount");
+  return Promise.resolve();
+};
+const submitter = new BidSubmitter(
+  testnet,
+  { openAccount } as unknown as TernaServer,
+  { call } as unknown as ContractCaller,
+  nodeOf(0, [nodeOf(1, [])]),
+);
+const submit = (price = PRICE, from = wallet) => submitter.submit(supplier, from, rfq, price, () => undefined);
+
+beforeEach(async () => {
+  supplier = await deriveCompanyKeys(new Uint8Array(32).fill(3));
+  const info = await mainnetClient().chain().info();
+  rfq = {
+    id: 9,
+    phase: "open",
+    closesAt,
+    drandRound: BigInt(roundAt(closesAt.getTime() + 30_000, info)),
+    invited: [companyId(supplier)],
+    buyer: "ab".repeat(32),
+    buyerEncryptionKey: await encryptionKeyOf(new Uint8Array(32).fill(4)),
+    requestHash: "cd".repeat(32),
+    hasCeiling: false,
+    bond: 10_000_000n,
+  } as RfqView;
+  nodes = [rfq, rfq];
+  bids = [];
+  answers = [];
+  steps = [];
+  signers = [];
+  spent.mockReset().mockResolvedValue(false);
+  proveJoin.mockReset().mockResolvedValue(null);
+});
 
 // The envelope is sealed with the real drand network; chain, pool and server are stand-ins
 it("joins small notes from the supplier's account of this RFQ, once Terna keeps its reserve", async () => {
-  const supplier = await deriveCompanyKeys(new Uint8Array(32).fill(3));
-  const closesAt = Date.now() + 10 * 60_000;
-  const own = fromHex(await encryptionKeyOf(supplier.encryptionSeed));
-  chain.rfq = {
-    status: { tag: "Open" },
-    close_ts: BigInt(Math.floor(closesAt / 1000)),
-    close_round: BigInt(roundAt(closesAt, await mainnetClient().chain().info())),
-    invited: [fromHex(companyId(supplier))],
-    buyer_enc_pk: own,
-    bond: 10_000_000n,
-  };
-  // Any XDR value: the stand-in contracts do not read the proof
-  const proof = { proof: "AAAAAQ==", extData: "AAAAAQ==" };
-  const join = { ...proof, spent: () => Promise.resolve(true) };
-  const wallet = {
-    noteKey: 1001n,
-    noteEncryptionKey: new Uint8Array(1216).fill(7),
-    proveJoin: vi.fn<PoolWallet["proveJoin"]>().mockResolvedValueOnce(join).mockResolvedValue(null),
-    proveSpend: () => Promise.resolve(proof),
-  } as unknown as PoolWallet;
-  const steps: string[] = [];
-  const signers: string[] = [];
-  const call = (_contract: string, method: string, args: xdr.ScVal[], signer: Keypair): Promise<CallResult> => {
-    steps.push(method);
-    signers.push(signer.publicKey());
-    if (method === "transact" && args[2]) signers.push(String(scValToNative(args[2])));
-    return Promise.resolve({ status: "confirmed", transaction: "tx" });
-  };
-  const openAccount = () => {
-    steps.push("openAccount");
-    return Promise.resolve();
-  };
-  const submitter = new BidSubmitter(
-    testnet,
-    { openAccount } as unknown as TernaServer,
-    { call } as unknown as ContractCaller,
-  );
-
-  for (const price of [0n, testnet.minAmount - 1n, testnet.maxAmount + 1n]) {
-    await expect(submitter.submit(supplier, wallet, 9, price, () => undefined)).rejects.toThrow("bad-price");
-  }
-  const badKey: PoolWallet = { ...wallet, noteEncryptionKey: new Uint8Array(32) };
-  await expect(submitter.submit(supplier, badKey, 9, 50_000_000n, () => undefined)).rejects.toThrow("cannot encrypt");
-  expect(steps).toEqual([]);
-
-  expect(await submitter.submit(supplier, wallet, 9, 50_000_000n, () => undefined)).toBe("tx");
+  proveJoin.mockResolvedValueOnce(joinOnce);
+  expect(await submit()).toBe("tx");
   expect(steps).toEqual(["openAccount", "transact", "submit_bid"]);
   expect(new Set(signers)).toEqual(new Set([(await supplier.throwawayAccount("bid", "9")).publicKey()]));
+});
+
+it("refuses a price or a key that would make the bid invalid, before anything leaves", async () => {
+  for (const price of [0n, testnet.minAmount - 1n, testnet.maxAmount + 1n]) {
+    await expect(submit(price)).rejects.toThrow("bad-price");
+  }
+  await expect(submit(PRICE, { ...wallet, noteEncryptionKey: new Uint8Array(32) })).rejects.toThrow("cannot encrypt");
+  expect(steps).toEqual([]);
+});
+
+describe("a node that lies", () => {
+  const changes: [string, Partial<RfqView>][] = [
+    ["the buyer's key", { buyerEncryptionKey: "ee".repeat(32) }],
+    ["the round", { drandRound: 1n }],
+    ["the deadline", { closesAt: new Date(closesAt.getTime() + 3600_000) }],
+    ["what is being bought", { requestHash: "ee".repeat(32) }],
+    ["the deposit", { bond: 20_000_000n }],
+  ];
+
+  it.each(changes)("gets no price by changing %s", async (_what, change) => {
+    const lie = { ...rfq, ...change };
+    // The page was drawn with the same lie
+    nodes = [lie, rfq];
+    await expect(submitter.submit(supplier, wallet, lie, PRICE, () => undefined)).rejects.toThrow("second node");
+    // Or it lies only now
+    await expect(submit()).rejects.toThrow("second node");
+    // Or it lied to the page and tells the truth now
+    nodes = [rfq, rfq];
+    await expect(submitter.submit(supplier, wallet, lie, PRICE, () => undefined)).rejects.toThrow("second node");
+    expect(steps).toEqual([]);
+  });
+
+  it("gets no price with a round before the deadline, even if both nodes lie", async () => {
+    const lie = { ...rfq, drandRound: 1n };
+    nodes = [lie, lie];
+    await expect(submitter.submit(supplier, wallet, lie, PRICE, () => undefined)).rejects.toThrow("second node");
+    expect(steps).toEqual([]);
+  });
+
+  it("does not pass for an honest one when no second node answers", async () => {
+    nodes = [rfq, new Error("down")];
+    await expect(submit()).rejects.toThrow("second node");
+    expect(steps).toEqual([]);
+  });
+});
+
+describe("a quote the contract refuses", () => {
+  const refused: CallResult = { status: "refused", code: null };
+
+  it("is tried once more, and then the deposit is still there", async () => {
+    answers = [refused, refused];
+    await expect(submit()).rejects.toThrow("refused");
+    expect(steps.filter((step) => step === "submit_bid")).toHaveLength(2);
+  });
+
+  it("is not tried again when its deposit already left", async () => {
+    answers = [refused];
+    spent.mockResolvedValue(true);
+    await expect(submit()).rejects.toThrow("deposit-alone");
+    expect(steps.filter((step) => step === "submit_bid")).toHaveLength(1);
+  });
+
+  it("is never called refused when nobody can tell where the deposit is", async () => {
+    answers = [refused];
+    spent.mockRejectedValue(new Error("down"));
+    await expect(submit()).rejects.toThrow("unconfirmed");
+  });
 });

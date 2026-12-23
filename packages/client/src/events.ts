@@ -1,5 +1,6 @@
 import { rpc, type xdr } from "@stellar/stellar-sdk";
 import type { Network } from "./network.ts";
+import { connect } from "./rpc-server.ts";
 
 /** Ledgers take 5 seconds or more; counting them as 4 starts a search early enough. */
 const SHORTEST_LEDGER_MS = 4000;
@@ -19,7 +20,7 @@ export async function eventsSince(
   most: number,
   now = Date.now(),
 ): Promise<Event[]> {
-  const server = new rpc.Server(network.rpcUrl);
+  const server = connect(network);
   const encoded = topics.map((topic) => topic.map((part) => part.toXdr("base64")));
   const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [contract], topics: encoded }];
   const { oldestLedger, latestLedger } = await server.getHealth();
@@ -52,7 +53,7 @@ export async function firstEvent(
 
 /** Whether the RPC still has everything since `since`. Only then does finding nothing mean it did not happen. */
 export async function remembersSince(network: Pick<Network, "rpcUrl">, since: Date): Promise<boolean> {
-  const server = new rpc.Server(network.rpcUrl);
+  const server = connect(network);
   const { oldestLedger } = await server.getHealth();
   const { ledgers } = await server.getLedgers({ startLedger: oldestLedger + OLDEST_MARGIN, pagination: { limit: 1 } });
   const closed = ledgers[0]?.ledgerCloseTime;
@@ -63,7 +64,7 @@ const PAGE = 1000;
 
 /** Everything `contracts` said in one ledger, in order. */
 export async function eventsOfLedger(network: Pick<Network, "rpcUrl">, contracts: string[], ledger: number): Promise<Event[]> {
-  const server = new rpc.Server(network.rpcUrl);
+  const server = connect(network);
   const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: contracts }];
   const { events } = await server.getEvents({ startLedger: ledger, endLedger: ledger + 1, filters, limit: PAGE });
   if (events.length === PAGE) throw new Error("too many events in one ledger");

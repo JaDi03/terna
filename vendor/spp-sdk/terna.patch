@@ -1,0 +1,996 @@
+diff --git a/sdk/native/src/chain/tx_prepare.rs b/sdk/native/src/chain/tx_prepare.rs
+index b263b18..76dd89e 100644
+--- a/sdk/native/src/chain/tx_prepare.rs
++++ b/sdk/native/src/chain/tx_prepare.rs
+@@ -24,6 +24,42 @@ pub(crate) struct PoolTransactInput {
+     pub public: OnchainProofPublicInputs,
+ }
+ 
++impl PoolTransactInput {
++    /// `Proof` and `ExtData` arguments of the pool's `transact`.
++    pub(crate) fn call_args(&self) -> Result<(xdr::ScVal, xdr::ScVal)> {
++        let proof_scval = if let Some(output_gvk_ciphertexts) = &self.public.output_gvk_ciphertexts
++        {
++            let input_gvk_ciphertexts = self.public.input_gvk_ciphertexts.as_deref().unwrap_or(&[]);
++            pool_gvk_proof_to_scval(
++                &self.proof_uncompressed,
++                self.public.root,
++                &self.public.input_nullifiers,
++                self.public.output_commitment0,
++                self.public.output_commitment1,
++                self.public.public_amount,
++                self.public.ext_data_hash_be,
++                self.public.asp_membership_root,
++                self.public.asp_non_membership_root,
++                output_gvk_ciphertexts,
++                input_gvk_ciphertexts,
++            )?
++        } else {
++            pool_proof_to_scval(
++                &self.proof_uncompressed,
++                self.public.root,
++                &self.public.input_nullifiers,
++                self.public.output_commitment0,
++                self.public.output_commitment1,
++                self.public.public_amount,
++                self.public.ext_data_hash_be,
++                self.public.asp_membership_root,
++                self.public.asp_non_membership_root,
++            )?
++        };
++        Ok((proof_scval, pool_ext_data_to_scval(&self.ext_data)?))
++    }
++}
++
+ impl StateFetcher {
+     /// Simulates `transact` and returns unsigned XDR + auth entries for the
+     /// wallet.
+@@ -42,37 +78,7 @@ impl StateFetcher {
+             .token_contract_id
+             .parse()
+             .map_err(|e| anyhow!("invalid token contract id: {e}"))?;
+-        let proof_scval = if let Some(output_gvk_ciphertexts) = &input.public.output_gvk_ciphertexts
+-        {
+-            let input_gvk_ciphertexts =
+-                input.public.input_gvk_ciphertexts.as_deref().unwrap_or(&[]);
+-            pool_gvk_proof_to_scval(
+-                &input.proof_uncompressed,
+-                input.public.root,
+-                &input.public.input_nullifiers,
+-                input.public.output_commitment0,
+-                input.public.output_commitment1,
+-                input.public.public_amount,
+-                input.public.ext_data_hash_be,
+-                input.public.asp_membership_root,
+-                input.public.asp_non_membership_root,
+-                output_gvk_ciphertexts,
+-                input_gvk_ciphertexts,
+-            )?
+-        } else {
+-            pool_proof_to_scval(
+-                &input.proof_uncompressed,
+-                input.public.root,
+-                &input.public.input_nullifiers,
+-                input.public.output_commitment0,
+-                input.public.output_commitment1,
+-                input.public.public_amount,
+-                input.public.ext_data_hash_be,
+-                input.public.asp_membership_root,
+-                input.public.asp_non_membership_root,
+-            )?
+-        };
+-        let ext_scval = pool_ext_data_to_scval(&input.ext_data)?;
++        let (proof_scval, ext_scval) = input.call_args()?;
+         let sender: xdr::ScAddress = source_account
+             .parse()
+             .map_err(|e| anyhow!("invalid source account: {e}"))?;
+diff --git a/sdk/native/src/lib.rs b/sdk/native/src/lib.rs
+index 0298d9a..8011eeb 100644
+--- a/sdk/native/src/lib.rs
++++ b/sdk/native/src/lib.rs
+@@ -90,7 +90,7 @@ pub use circuits::{CircuitLockfile, circuit_lock};
+ pub use client::Client;
+ pub use error::{Error, PlanExecutionError, RetentionGap};
+ pub use handle::Handle;
+-pub use pool::PrivatePool;
++pub use pool::{ContractCallProof, PrivatePool};
+ pub use prover::{LocalProver, Prover, ProverHandle};
+ pub use signer::{LocalSigner, Signer, SignerHandle};
+ pub use storage::{LocalStorage, Storage, StorageHandle};
+diff --git a/sdk/native/src/planner/execute/mod.rs b/sdk/native/src/planner/execute/mod.rs
+index 5a6610a..835d7a3 100644
+--- a/sdk/native/src/planner/execute/mod.rs
++++ b/sdk/native/src/planner/execute/mod.rs
+@@ -45,6 +45,8 @@ pub struct Transact {
+     pub ext_recipient: String,
+     pub out_recipient_note_pubkeys: [Option<NotePublicKey>; 2],
+     pub out_recipient_encryption_pubkeys: [Option<EncryptionPublicKey>; 2],
++    /// Blinding of each output; a random one is drawn for `None`.
++    pub output_blindings: [Option<Field>; 2],
+ }
+ 
+ impl Transact {
+@@ -63,8 +65,17 @@ impl Transact {
+             ext_recipient,
+             out_recipient_note_pubkeys,
+             out_recipient_encryption_pubkeys,
++            output_blindings: [None, None],
+         }
+     }
++
++    /// Fixes the blinding of the outputs given as `Some`, so the note created
++    /// is one whose commitment was agreed beforehand.
++    #[must_use]
++    pub fn with_output_blindings(mut self, blindings: [Option<Field>; 2]) -> Self {
++        self.output_blindings = blindings;
++        self
++    }
+ }
+ 
+ /// Runs a frozen transaction plan step-by-step.
+@@ -218,6 +229,7 @@ fn materialize_step(
+             ext_recipient: pool_address.to_string(),
+             out_recipient_note_pubkeys: [None, None],
+             out_recipient_encryption_pubkeys: [None, None],
++            output_blindings: [None, None],
+         }),
+         StepAction::Final { outputs } => match target {
+             SpendTarget::Transfer {
+@@ -243,6 +255,7 @@ fn materialize_step(
+                     ext_recipient: pool_address.to_string(),
+                     out_recipient_note_pubkeys: out_note_pks,
+                     out_recipient_encryption_pubkeys: out_enc_pks,
++                    output_blindings: [None, None],
+                 })
+             }
+             SpendTarget::Withdraw { recipient } => {
+@@ -257,6 +270,7 @@ fn materialize_step(
+                     ext_recipient: recipient.clone(),
+                     out_recipient_note_pubkeys: [None, None],
+                     out_recipient_encryption_pubkeys: [None, None],
++                    output_blindings: [None, None],
+                 })
+             }
+         },
+diff --git a/sdk/native/src/pool.rs b/sdk/native/src/pool.rs
+index 1e036dd..b71a4ab 100644
+--- a/sdk/native/src/pool.rs
++++ b/sdk/native/src/pool.rs
+@@ -7,11 +7,12 @@ use anyhow::Context;
+ use crate::{
+     planner::{SpendableNote, Transact},
+     types::{
+-        AssetDescriptor, EncryptionPublicKey, NoteAmount, NotePublicKey, Sensitive, UserNoteSummary,
++        AssetDescriptor, EncryptionPublicKey, Field, NoteAmount, NotePublicKey, Sensitive,
++        UserNoteSummary,
+     },
+ };
+ 
+-use crate::chain::{Limits, ReadXdr, StateFetcher, TransactionEnvelope, submit_tx};
++use crate::chain::{Limits, ReadXdr, StateFetcher, TransactionEnvelope, WriteXdr, submit_tx};
+ 
+ use crate::{
+     PreparedTransaction,
+@@ -42,6 +43,24 @@ const POLL_INTERVAL_MS: u32 = 200;
+ const SYNC_MAX_RETRIES: u32 = 50;
+ const DISCLOSE_MAX_RETRIES: u32 = 50;
+ 
++/// Who sends the tokens of a deposit.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum DepositPayer {
++    Signer,
++    Contract,
++}
++
++/// Arguments of a pool `transact` call that another contract makes.
++#[derive(Clone, Debug)]
++pub struct ContractCallProof {
++    /// `Proof` argument, as base64 `ScVal` XDR.
++    pub proof_xdr: String,
++    /// `ExtData` argument, as base64 `ScVal` XDR.
++    pub ext_data_xdr: String,
++    /// Commitments of the two notes the call creates.
++    pub output_commitments: [Field; 2],
++}
++
+ /// Main entry point for a single privacy pool.
+ ///
+ /// Construct via [`crate::Account::pool`].
+@@ -441,7 +460,65 @@ impl PrivatePool {
+         &self,
+         plan: &mut PreparedTransactionPlan,
+     ) -> Result<PreparedTransaction, Error> {
+-        self.next_prepared_transaction(plan).await
++        self.next_prepared_transaction(plan, DepositPayer::Signer)
++            .await
++    }
++
++    /// Proves `step` for a contract that calls the pool itself, without
++    /// simulating, signing or submitting anything.
++    ///
++    /// A deposit is paid by that contract, so this account's own holding is not
++    /// checked.
++    ///
++    /// # Errors
++    ///
++    /// Returns the errors of [`Self::transact`] raised before the simulation.
++    pub async fn prove_for_contract(&self, step: Transact) -> Result<ContractCallProof, Error> {
++        let mut sync_waits = 0u32;
++        let prepared = loop {
++            let mut plan = self.prepare_transact(step.clone());
++            match self
++                .next_prepared_transaction(&mut plan, DepositPayer::Contract)
++                .await
++            {
++                Ok(prepared) => break prepared,
++                Err(Error::MembershipSync(AspMembershipSync::SyncRequired(gap))) => {
++                    sync_waits = sync_waits.saturating_add(1);
++                    if sync_waits > SYNC_MAX_RETRIES {
++                        return Err(Error::MembershipSync(AspMembershipSync::SyncRequired(gap)));
++                    }
++                    sleep(POLL_INTERVAL_MS).await;
++                }
++                Err(error) => return Err(error),
++            }
++        };
++        let (proof, ext_data) = pool_transact_input(&prepared).call_args()?;
++        Ok(ContractCallProof {
++            proof_xdr: proof
++                .to_xdr_base64(Limits::none())
++                .context("encode proof")?,
++            ext_data_xdr: ext_data
++                .to_xdr_base64(Limits::none())
++                .context("encode ext data")?,
++            output_commitments: prepared.prepared.output_commitments,
++        })
++    }
++
++    /// Adds a note this account knows from its amount and blinding, without
++    /// reading the encrypted output its sender published.
++    ///
++    /// Returns whether the pool's synced events hold the note.
++    pub async fn import_note(&self, amount: NoteAmount, blinding: Field) -> Result<bool, Error> {
++        self.ensure_synced().await?;
++        self.storage
++            .import_note(
++                &self.config.pool_contract_id,
++                self.config.user_address.as_str(),
++                &self.config.contract_config.key_derivation_message()?,
++                amount,
++                blinding,
++            )
++            .await
+     }
+ 
+     pub async fn submit(&self, signed_tx: SignedTransaction) -> Result<String, Error> {
+@@ -494,6 +571,7 @@ impl PrivatePool {
+     async fn next_prepared_transaction(
+         &self,
+         plan: &mut PreparedTransactionPlan,
++        payer: DepositPayer,
+     ) -> Result<PreparedTransaction, Error> {
+         if plan.is_complete() {
+             return Err(Error::Other(anyhow::anyhow!(
+@@ -517,7 +595,9 @@ impl PrivatePool {
+         if step.ext_amount < ExtAmount::ZERO {
+             self.core.check_withdrawal_recipient(&step.ext_recipient)?;
+         }
+-        self.check_token_settlement(&step).await?;
++        if payer == DepositPayer::Signer || step.ext_amount < ExtAmount::ZERO {
++            self.check_token_settlement(&step).await?;
++        }
+         if plan.raw_transact_step().is_some() {
+             self.check_balance(&step, chain.fee).await?;
+         }
+diff --git a/sdk/native/src/prover/mod.rs b/sdk/native/src/prover/mod.rs
+index f400701..e34d4cc 100644
+--- a/sdk/native/src/prover/mod.rs
++++ b/sdk/native/src/prover/mod.rs
+@@ -71,6 +71,20 @@ impl ProverEngine {
+         self.prove(artifacts)
+     }
+ 
++    /// Proves this engine's circuit for `inputs_json`, circom's named inputs.
++    ///
++    /// Returns the uncompressed proof and the public inputs, 32 little-endian
++    /// bytes each.
++    pub fn prove_inputs(&self, inputs_json: &str) -> Result<(Vec<u8>, Vec<u8>)> {
++        let witness_bytes = self
++            .witness
++            .compute_witness(inputs_json)
++            .context("witness calculation failed")?;
++        let public_inputs = self.prover.extract_public_inputs(&witness_bytes)?;
++        let proof = self.prover.prove_bytes_uncompressed(&witness_bytes)?;
++        Ok((proof, public_inputs))
++    }
++
+     pub(crate) fn prove_disclosure(
+         &self,
+         params: DisclosureProveParams,
+diff --git a/sdk/native/src/state/storage.rs b/sdk/native/src/state/storage.rs
+index 67aad4d..48b58f1 100644
+--- a/sdk/native/src/state/storage.rs
++++ b/sdk/native/src/state/storage.rs
+@@ -8,7 +8,7 @@ use crate::{
+         NoteKeyPair, NotePrivateKey, NotePublicKey, OperationalFeedItem, PortfolioBalance,
+         PortfolioPoolEntry, PublicKeyEvent, RecipientLookup, UserNoteSummary, UserOperation,
+     },
+-    zk::encryption::NoteDecryptor,
++    zk::{crypto, encryption::NoteDecryptor, notes::derive_opened_note},
+ };
+ use anyhow::{Context, Result, anyhow, ensure};
+ use rusqlite::{Connection, Error as SqlError, OptionalExtension, params, params_from_iter};
+@@ -1538,6 +1538,90 @@ impl Storage {
+         .collect()
+     }
+ 
++    /// Saves the note `amount` and `blinding` open for this account, if the
++    /// pool's synced events hold it. Returns whether they do.
++    pub fn import_note(
++        &mut self,
++        pool_contract_id: &str,
++        account_address: &str,
++        kdf_domain: &str,
++        amount: NoteAmount,
++        blinding: Field,
++    ) -> Result<bool> {
++        let keys = self
++            .get_private_keys(account_address, kdf_domain)?
++            .context("no privacy keys are stored for this account")?;
++        let commitment: [u8; 32] = crypto::compute_commitment(
++            &Field::from(amount).to_le_bytes(),
++            keys.note_keypair.public.as_ref(),
++            &blinding.to_le_bytes(),
++        )?
++        .try_into()
++        .map_err(|v: Vec<u8>| anyhow!("commitment: expected 32 bytes, got {}", v.len()))?;
++        let commitment = Field::try_from_le_bytes(commitment)?;
++
++        let tx = self.conn.transaction()?;
++        let account_id: i64 = tx.query_row(
++            "SELECT id FROM accounts WHERE address = ?1 AND kdf_domain = ?2",
++            params![account_address, kdf_domain],
++            |row| row.get(0),
++        )?;
++        let rows: Vec<(i64, i64, i64)> = tx
++            .prepare(
++                "SELECT c.id, c.leaf_index, r.contract_id
++                 FROM pool_commitments c
++                 JOIN raw_contract_events r ON r.id = c.event_id
++                 JOIN contracts pool ON pool.contract_id = r.contract_id
++                 WHERE pool.address = ?1 AND c.commitment = ?2",
++            )?
++            .query_map(params![pool_contract_id, commitment], |row| {
++                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
++            })?
++            .collect::<core::result::Result<_, _>>()?;
++
++        let mut found = false;
++        for (commitment_id, leaf_index, contract_id) in rows {
++            let leaf_index = u32::try_from(leaf_index).context("leaf index out of range")?;
++            let Some(note) = derive_opened_note(
++                &keys.note_keypair,
++                &commitment,
++                leaf_index,
++                amount,
++                blinding,
++            )?
++            else {
++                continue;
++            };
++            let nullifier_id: Option<i64> = tx
++                .query_row(
++                    "SELECT n.id
++                     FROM pool_nullifiers n
++                     JOIN raw_contract_events r ON r.id = n.event_id
++                     WHERE r.contract_id = ?1 AND n.nullifier = ?2
++                     LIMIT 1",
++                    params![contract_id, note.expected_nullifier],
++                    |row| row.get(0),
++                )
++                .optional()?;
++            tx.execute(
++                "INSERT OR IGNORE INTO user_notes (
++                    account_id, commitment_id, nullifier_id, expected_nullifier, blinding, amount
++                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
++                params![
++                    account_id,
++                    commitment_id,
++                    nullifier_id,
++                    note.expected_nullifier,
++                    note.blinding,
++                    note.amount.to_string()
++                ],
++            )?;
++            found = true;
++        }
++        tx.commit()?;
++        Ok(found)
++    }
++
+     /// Subset of `commitments` that exist in `pool_contract_id`.
+     pub fn pool_has_commitments(
+         &self,
+@@ -2380,6 +2464,63 @@ mod tests {
+         }
+     }
+ 
++    /// The payee finds its note although the payer published an output it
++    /// cannot decrypt.
++    #[test]
++    fn import_note_needs_no_encrypted_output() -> Result<()> {
++        let mut storage = Storage::connect_in_memory()?;
++        let signature = KeyDerivationSignature(vec![1u8; 64]);
++        let (note_keypair, enc_keypair) =
++            encryption::derive_encryption_and_note_keypairs(signature.clone())?;
++        let membership_blinding = encryption::derive_membership_blinding(&signature, "testnet")?;
++        storage.save_encryption_and_note_keypairs(
++            "GTESTACCOUNT",
++            "tests",
++            &note_keypair,
++            &enc_keypair,
++            &membership_blinding,
++        )?;
++
++        let amount = NoteAmount::from(5);
++        let blinding = Field::try_from_le_bytes([7u8; 32])?;
++        let commitment: [u8; 32] = crypto::compute_commitment(
++            &Field::from(amount).to_le_bytes(),
++            note_keypair.public.as_ref(),
++            &blinding.to_le_bytes(),
++        )?
++        .try_into()
++        .expect("32-byte commitment");
++        let event = dummy_event("evt-commit");
++        let pool = event.contract_id.clone();
++
++        assert!(!storage.import_note(&pool, "GTESTACCOUNT", "tests", amount, blinding)?);
++
++        storage.save_events_batch(&ContractsEventData {
++            events: vec![event],
++            cursor: "cur".to_string(),
++            latest_ledger: 1,
++        })?;
++        storage.save_commitment_events_batch(&vec![NewCommitmentEvent {
++            id: "evt-commit".to_string(),
++            commitment: Field::try_from_le_bytes(commitment)?,
++            index: 3,
++            encrypted_output: vec![9u8; encryption::ENCRYPTED_OUTPUT_LEN],
++            gvk_ciphertext: None,
++        }])?;
++
++        let other = NoteAmount::from(6);
++        assert!(!storage.import_note(&pool, "GTESTACCOUNT", "tests", other, blinding)?);
++        assert!(storage.import_note(&pool, "GTESTACCOUNT", "tests", amount, blinding)?);
++        assert!(storage.import_note(&pool, "GTESTACCOUNT", "tests", amount, blinding)?);
++        assert!(!storage.import_note("COTHERPOOL", "GTESTACCOUNT", "tests", amount, blinding)?);
++
++        let notes: i64 = storage
++            .conn
++            .query_row("SELECT COUNT(*) FROM user_notes", [], |row| row.get(0))?;
++        assert_eq!(notes, 1);
++        Ok(())
++    }
++
+     #[test]
+     fn scan_commitments_and_reconcile_nullifiers() -> Result<()> {
+         let mut storage = Storage::connect_in_memory()?;
+diff --git a/sdk/native/src/storage/local.rs b/sdk/native/src/storage/local.rs
+index 815f08c..9a6cbdd 100644
+--- a/sdk/native/src/storage/local.rs
++++ b/sdk/native/src/storage/local.rs
+@@ -13,7 +13,7 @@ use crate::{
+     storage::NoteKeyPair,
+     types::{
+         ContractConfig, ContractsEventData, EncryptionKeyPair, EncryptionPublicKey, Field,
+-        GvkAuthoritySetting, NoteKeyOwnerLookup, NotePublicKey, OperationalFeedItem,
++        GvkAuthoritySetting, NoteAmount, NoteKeyOwnerLookup, NotePublicKey, OperationalFeedItem,
+         PortfolioBalance, PortfolioPoolEntry, RecipientLookup, SyncMetadata, UserNoteSummary,
+     },
+     zk::flows::TransactParams,
+@@ -331,6 +331,23 @@ impl Storage for LocalStorage {
+             .list_pool_gvk_events(pool_contract_id, after, limit)?)
+     }
+ 
++    async fn import_note(
++        &self,
++        pool_contract_id: &str,
++        user_address: &str,
++        kdf_domain: &str,
++        amount: NoteAmount,
++        blinding: Field,
++    ) -> Result<bool, Error> {
++        Ok(self.storage_mut().import_note(
++            pool_contract_id,
++            user_address,
++            kdf_domain,
++            amount,
++            blinding,
++        )?)
++    }
++
+     async fn pool_has_commitments(
+         &self,
+         pool_contract_id: &str,
+diff --git a/sdk/native/src/storage/mod.rs b/sdk/native/src/storage/mod.rs
+index a099c94..8dc61f4 100644
+--- a/sdk/native/src/storage/mod.rs
++++ b/sdk/native/src/storage/mod.rs
+@@ -6,9 +6,9 @@ use crate::{
+     planner::SpendableNote,
+     state::{SqliteStorage, StoredPrivateKeys},
+     types::{
+-        ContractConfig, EncryptionKeyPair, EncryptionPublicKey, Field, NoteKeyOwnerLookup,
+-        NoteKeyPair, NotePublicKey, OperationalFeedItem, PortfolioBalance, PortfolioPoolEntry,
+-        RecipientLookup, UserNoteSummary,
++        ContractConfig, EncryptionKeyPair, EncryptionPublicKey, Field, NoteAmount,
++        NoteKeyOwnerLookup, NoteKeyPair, NotePublicKey, OperationalFeedItem, PortfolioBalance,
++        PortfolioPoolEntry, RecipientLookup, UserNoteSummary,
+     },
+     zk::flows::TransactParams,
+ };
+@@ -255,6 +255,21 @@ pub trait Storage: crate::chain::ContractDataStorage {
+     /// its events again from its deployment.
+     async fn forget_contract_history(&self, contract_id: &str) -> Result<(), Error>;
+ 
++    /// Saves the note `amount` and `blinding` open for `user_address`, if the
++    /// events synced from `pool_contract_id` hold it. Returns whether they do.
++    async fn import_note(
++        &self,
++        _pool_contract_id: &str,
++        _user_address: &str,
++        _kdf_domain: &str,
++        _amount: NoteAmount,
++        _blinding: Field,
++    ) -> Result<bool, Error> {
++        Err(Error::Other(anyhow::anyhow!(
++            "this storage cannot import a note"
++        )))
++    }
++
+     /// Subset of `commitments` registered for `pool_contract_id`.
+     async fn pool_has_commitments(
+         &self,
+diff --git a/sdk/native/src/transact.rs b/sdk/native/src/transact.rs
+index e1ff72b..fde1486 100644
+--- a/sdk/native/src/transact.rs
++++ b/sdk/native/src/transact.rs
+@@ -42,6 +42,7 @@ pub struct TransactRequest {
+     pub output_amounts: [NoteAmount; N_OUTPUTS],
+     pub out_recipient_note_pubkeys: [Option<NotePublicKey>; N_OUTPUTS],
+     pub out_recipient_encryption_pubkeys: [Option<EncryptionPublicKey>; N_OUTPUTS],
++    pub output_blindings: [Option<Field>; N_OUTPUTS],
+     pub smt_depth: u32,
+     pub tree_depth: u32,
+     pub asp_depth: u32,
+@@ -120,6 +121,7 @@ pub(crate) fn transact_request_from_step(
+         output_amounts: step.output_amounts,
+         out_recipient_note_pubkeys: step.out_recipient_note_pubkeys.clone(),
+         out_recipient_encryption_pubkeys: step.out_recipient_encryption_pubkeys.clone(),
++        output_blindings: step.output_blindings,
+         smt_depth: SMT_DEPTH,
+         tree_depth: chain.pool_merkle_levels,
+         asp_depth: chain.asp_membership_levels,
+@@ -342,7 +344,10 @@ pub fn build_transact_params(
+         }
+         outputs.push(TransactOutput {
+             amount: req.output_amounts[i],
+-            blinding: generate_random_blinding()?,
++            blinding: match req.output_blindings[i] {
++                Some(blinding) => blinding,
++                None => generate_random_blinding()?,
++            },
+             recipient_note_pubkey: note_pk,
+             recipient_encryption_pubkey: enc_pk,
+         });
+diff --git a/sdk/native/src/zk/notes.rs b/sdk/native/src/zk/notes.rs
+index d6bc03d..d0e3a45 100644
+--- a/sdk/native/src/zk/notes.rs
++++ b/sdk/native/src/zk/notes.rs
+@@ -39,6 +39,20 @@ pub fn try_decrypt_and_derive_user_note(
+         return Ok(None);
+     };
+ 
++    derive_opened_note(note_keypair, commitment, leaf_index, amount, blinding)
++}
++
++/// Derive the note `amount` and `blinding` open for this account, if it is the
++/// one behind `commitment`.
++///
++/// Returns `Ok(None)` for another commitment and for a dummy 0-amount output.
++pub fn derive_opened_note(
++    note_keypair: &NoteKeyPair,
++    commitment: &Field,
++    leaf_index: u32,
++    amount: NoteAmount,
++    blinding: Field,
++) -> Result<Option<DerivedUserNote>> {
+     if amount.is_zero() {
+         return Ok(None);
+     }
+diff --git a/sdk/web/js/index.js b/sdk/web/js/index.js
+index 85a5206..7c88ecf 100644
+--- a/sdk/web/js/index.js
++++ b/sdk/web/js/index.js
+@@ -223,6 +223,11 @@ function wrapClient(wasmClient, telemetrySinks, proverInfo, ownedProver, prepara
+     },
+     sync: () => wasmClient.sync(),
+     prepareProvers: () => prepareProvers(preparation),
++    /** Prove an application's own circuit on this client's prover worker. */
++    proveCircuit: ({ provingKey, graph, r1cs, inputs }) => {
++      if (!ownedProver) throw new Error('proveCircuit requires the prover this client spawned');
++      return ownedProver.proveCircuit(provingKey, graph, r1cs, JSON.stringify(inputs));
++    },
+     operationalFeed: (limit) => wasmClient.operationalFeed(limit),
+     contractConfig: () => wasmClient.contractConfig(),
+     account: async (options, signer) => {
+diff --git a/sdk/web/src/client/pool.rs b/sdk/web/src/client/pool.rs
+index 6b56ee9..b3ec9f2 100644
+--- a/sdk/web/src/client/pool.rs
++++ b/sdk/web/src/client/pool.rs
+@@ -4,7 +4,7 @@ use std::rc::Rc;
+ 
+ use stellar_private_payments::{
+     PrivatePool as NativePrivatePool,
+-    types::{EncryptionPublicKey, NoteAmount, NotePublicKey, TransferRecipient},
++    types::{EncryptionPublicKey, Field, NoteAmount, NotePublicKey, TransferRecipient},
+ };
+ use wasm_bindgen::prelude::*;
+ 
+@@ -17,6 +17,37 @@ use crate::{
+     },
+ };
+ 
++/// Arguments of a pool `transact` call that another contract makes.
++#[wasm_bindgen]
++pub struct ContractCallProof {
++    inner: stellar_private_payments::ContractCallProof,
++}
++
++#[wasm_bindgen]
++impl ContractCallProof {
++    /// `Proof` argument, as base64 `ScVal` XDR.
++    #[wasm_bindgen(getter, js_name = proofXdr)]
++    pub fn proof_xdr(&self) -> String {
++        self.inner.proof_xdr.clone()
++    }
++
++    /// `ExtData` argument, as base64 `ScVal` XDR.
++    #[wasm_bindgen(getter, js_name = extDataXdr)]
++    pub fn ext_data_xdr(&self) -> String {
++        self.inner.ext_data_xdr.clone()
++    }
++
++    /// Commitments of the two notes the call creates.
++    #[wasm_bindgen(getter, js_name = outputCommitments)]
++    pub fn output_commitments(&self) -> Vec<String> {
++        self.inner
++            .output_commitments
++            .iter()
++            .map(ToString::to_string)
++            .collect()
++    }
++}
++
+ /// Per-pool session for deposits, transfers, and withdrawals.
+ #[wasm_bindgen]
+ pub struct PrivatePool {
+@@ -201,6 +232,37 @@ impl PrivatePool {
+         .await
+     }
+ 
++    /// Prove a `transact` config for a contract that calls the pool itself.
++    /// Nothing is simulated, signed or submitted.
++    #[wasm_bindgen(js_name = proveForContract)]
++    pub async fn prove_for_contract(&self, config: JsValue) -> Result<ContractCallProof, JsError> {
++        with_correlation_id(new_correlation_id(), async {
++            let step = transact_from_js(config)?;
++            let proof = self
++                .inner()
++                .prove_for_contract(step)
++                .await
++                .map_err(pool_err)?;
++            Ok(ContractCallProof { inner: proof })
++        })
++        .await
++    }
++
++    /// Add a note known from its `amount` (`bigint` in JS) and `blinding`,
++    /// without its sender's encrypted output. Resolves to whether the synced
++    /// pool holds it.
++    #[wasm_bindgen(js_name = importNote)]
++    pub async fn import_note(&self, amount: u128, blinding: &str) -> Result<bool, JsError> {
++        let blinding = blinding
++            .trim()
++            .parse::<Field>()
++            .map_err(|_| JsError::new("invalid note blinding"))?;
++        self.inner()
++            .import_note(NoteAmount::from(amount), blinding)
++            .await
++            .map_err(pool_err)
++    }
++
+     /// Generate a selective-disclosure proof for a note commitment.
+     ///
+     /// Returns `undefined` when the account must register at the ASP before
+diff --git a/sdk/web/src/models/options.rs b/sdk/web/src/models/options.rs
+index 88fe50e..d72ad97 100644
+--- a/sdk/web/src/models/options.rs
++++ b/sdk/web/src/models/options.rs
+@@ -16,6 +16,7 @@ pub(crate) struct TransactConfig {
+     output_amounts: Vec<u128>,
+     out_recipient_note_keys_hex: Vec<Option<String>>,
+     out_recipient_enc_keys_hex: Vec<Option<String>>,
++    output_blindings: Vec<Option<String>>,
+ }
+ 
+ impl TransactConfig {
+@@ -29,6 +30,8 @@ impl TransactConfig {
+             output_amounts: Vec<u128>,
+             out_recipient_note_keys_hex: Vec<Option<String>>,
+             out_recipient_enc_keys_hex: Vec<Option<String>>,
++            #[serde(default)]
++            output_blindings: Vec<Option<String>>,
+         }
+         let raw: Raw = serde_wasm_bindgen::from_value(value)
+             .map_err(|e| JsError::new(&format!("invalid transact config: {e}")))?;
+@@ -39,6 +42,7 @@ impl TransactConfig {
+             output_amounts: raw.output_amounts,
+             out_recipient_note_keys_hex: raw.out_recipient_note_keys_hex,
+             out_recipient_enc_keys_hex: raw.out_recipient_enc_keys_hex,
++            output_blindings: raw.output_blindings,
+         })
+     }
+ 
+@@ -62,6 +66,20 @@ impl TransactConfig {
+             )));
+         }
+ 
++        if !self.output_blindings.is_empty() && self.output_blindings.len() != N_OUTPUTS {
++            return Err(JsError::new(&format!(
++                "outputBlindings must have length {N_OUTPUTS}"
++            )));
++        }
++        let mut output_blindings = [None; N_OUTPUTS];
++        for (out, blinding) in output_blindings.iter_mut().zip(&self.output_blindings) {
++            *out = blinding
++                .as_deref()
++                .map(|s| Field::from_str(s.trim()))
++                .transpose()
++                .map_err(|_| JsError::new("invalid output blinding"))?;
++        }
++
+         let ext_amount = ExtAmount::from(self.ext_amount);
+         let input_commitments = self
+             .input_note_ids
+@@ -97,7 +115,8 @@ impl TransactConfig {
+             self.ext_recipient,
+             out_recipient_note_pubkeys,
+             out_recipient_encryption_pubkeys,
+-        ))
++        )
++        .with_output_blindings(output_blindings))
+     }
+ }
+ 
+diff --git a/sdk/web/src/workers/prover.rs b/sdk/web/src/workers/prover.rs
+index 586be18..1733dc3 100644
+--- a/sdk/web/src/workers/prover.rs
++++ b/sdk/web/src/workers/prover.rs
+@@ -56,6 +56,12 @@ pub(crate) enum ProverWorkerRequest {
+     Disclosure(disclosure::DisclosureProveParams),
+     VerifyDisclosureProof(DisclosureReceipt, String),
+     KeyOwnership(KeyOwnershipParams),
++    Circuit {
++        proving_key: Vec<u8>,
++        graph: Vec<u8>,
++        r1cs: Vec<u8>,
++        inputs_json: String,
++    },
+     ConfigureCircuitsBase(String, String),
+     ConfigureTelemetry(WorkerTelemetryConfig),
+     DumpLogs,
+@@ -75,6 +81,7 @@ pub(crate) enum ProverWorkerResponse {
+     Disclosure(DisclosureReceipt),
+     DisclosureProofVerified(bool),
+     KeyOwnershipProof(Vec<u8>),
++    CircuitProof(Vec<u8>, Vec<u8>),
+     Logs(String),
+     /// Pool size the threaded prover worker will use, after clamping.
+     ThreadsConfigured(u32),
+@@ -375,6 +382,17 @@ pub(crate) async fn router(req: ProverWorkerRequest) -> Result<ProverWorkerRespo
+             })?;
+             ProverWorkerResponse::TransactPrepared(prepared)
+         }
++        ProverWorkerRequest::Circuit {
++            proving_key,
++            graph,
++            r1cs,
++            inputs_json,
++        } => {
++            tracing::debug!("[{WORKER_NAME}] application circuit");
++            let engine = ProverEngine::new(&proving_key, &graph, &r1cs)?;
++            let (proof, public_inputs) = engine.prove_inputs(&inputs_json)?;
++            ProverWorkerResponse::CircuitProof(proof, public_inputs)
++        }
+         ProverWorkerRequest::Disclosure(req) => {
+             tracing::debug!("[{WORKER_NAME}] disclosure");
+ 
+@@ -575,7 +593,7 @@ pub async fn circuits_to_prepare(
+     Ok(missing)
+ }
+ 
+-const PROVE_TIMEOUT_MS: u32 = 30_000;
++const PROVE_TIMEOUT_MS: u32 = 120_000;
+ const PREPARE_TIMEOUT_MS: u32 = 60_000;
+ /// `ConfigureThreads` is the first request a threaded worker answers, so this
+ /// also covers downloading and compiling its wasm, and starting its pool (up
+@@ -591,6 +609,28 @@ struct SerialFallback {
+     lock_json: String,
+ }
+ 
++/// Proof of an application's circuit.
++#[wasm_bindgen]
++pub struct CircuitProof {
++    proof: Vec<u8>,
++    public_inputs: Vec<u8>,
++}
++
++#[wasm_bindgen]
++impl CircuitProof {
++    /// Uncompressed Groth16 proof, 256 bytes.
++    #[wasm_bindgen(getter)]
++    pub fn proof(&self) -> Vec<u8> {
++        self.proof.clone()
++    }
++
++    /// Public inputs, 32 little-endian bytes each.
++    #[wasm_bindgen(getter, js_name = publicInputs)]
++    pub fn public_inputs(&self) -> Vec<u8> {
++        self.public_inputs.clone()
++    }
++}
++
+ /// Prover worker bridge — main-thread ↔ worker I/O for Groth16 proving.
+ ///
+ /// Every fork shares the worker, so a fallback to the serial worker applies to
+@@ -667,6 +707,32 @@ impl ProverBridge {
+         Ok(())
+     }
+ 
++    /// Prove an application's own circuit. `inputs_json` holds circom's named
++    /// inputs.
++    #[wasm_bindgen(js_name = proveCircuit)]
++    pub async fn prove_circuit_js(
++        &self,
++        proving_key: Vec<u8>,
++        graph: Vec<u8>,
++        r1cs: Vec<u8>,
++        inputs_json: String,
++    ) -> Result<CircuitProof, JsError> {
++        let request = ProverWorkerRequest::Circuit {
++            proving_key,
++            graph,
++            r1cs,
++            inputs_json,
++        };
++        match self.call(request, PROVE_TIMEOUT_MS).await {
++            Ok(ProverWorkerResponse::CircuitProof(proof, public_inputs)) => Ok(CircuitProof {
++                proof,
++                public_inputs,
++            }),
++            Ok(_) => Err(JsError::new("unexpected prover worker response")),
++            Err(e) => Err(JsError::new(&e.to_string())),
++        }
++    }
++
+     /// Whether a timeout replaced this worker with the serial one.
+     #[wasm_bindgen(js_name = fellBackToSerial)]
+     pub fn fell_back_to_serial(&self) -> bool {
+diff --git a/sdk/web/src/workers/prover_threads.rs b/sdk/web/src/workers/prover_threads.rs
+index 0490a9a..2360511 100644
+--- a/sdk/web/src/workers/prover_threads.rs
++++ b/sdk/web/src/workers/prover_threads.rs
+@@ -194,6 +194,7 @@ fn uses_rayon(request: &ProverWorkerRequest) -> bool {
+         | ProverWorkerRequest::Disclosure(_)
+         | ProverWorkerRequest::VerifyDisclosureProof(..)
+         | ProverWorkerRequest::KeyOwnership(_)
++        | ProverWorkerRequest::Circuit { .. }
+         | ProverWorkerRequest::PrepareCircuit(_) => true,
+         ProverWorkerRequest::Ping
+         | ProverWorkerRequest::ConfigureCircuitsBase(..)
+diff --git a/sdk/web/src/workers/storage.rs b/sdk/web/src/workers/storage.rs
+index d736f44..bd02898 100644
+--- a/sdk/web/src/workers/storage.rs
++++ b/sdk/web/src/workers/storage.rs
+@@ -24,7 +24,7 @@ use stellar_private_payments::{
+     transact::{BuildTransactParams, TransactRequest, build_transact_params},
+     types::{
+         AspMembershipSync, ContractConfig, ContractsEventData, EncryptionKeyPair,
+-        EncryptionPublicKey, Field, NoteKeyOwnerLookup, NoteKeyPair, NotePublicKey,
++        EncryptionPublicKey, Field, NoteAmount, NoteKeyOwnerLookup, NoteKeyPair, NotePublicKey,
+         OperationalFeedItem, PortfolioBalance, PortfolioPoolEntry, RecipientLookup, Sensitive,
+         SyncMetadata, UserNoteSummary, UserOperation,
+     },
+@@ -206,6 +206,13 @@ pub(crate) enum StorageWorkerRequest {
+         pool_contract_id: String,
+         commitments: Vec<Field>,
+     },
++    ImportNote {
++        pool_contract_id: String,
++        address: Address,
++        kdf_domain: KdfDomain,
++        amount: NoteAmount,
++        blinding: Field,
++    },
+     CheckEventChain {
+         contract_id: String,
+         published: EventChain,
+@@ -238,6 +245,7 @@ pub(crate) enum StorageWorkerResponse {
+     Logs(String),
+     PoolGvkEvents(Vec<GvkEvent>),
+     PoolHasCommitments(Vec<Field>),
++    NoteImported(bool),
+     EventChainCheck(EventChainCheck),
+ }
+ 
+@@ -1041,6 +1049,23 @@ pub(crate) async fn router(req: StorageWorkerRequest) -> Result<StorageWorkerRes
+             )?;
+             StorageWorkerResponse::PoolHasCommitments(found.into_iter().collect())
+         }
++        StorageWorkerRequest::ImportNote {
++            pool_contract_id,
++            address,
++            kdf_domain,
++            amount,
++            blinding,
++        } => {
++            tracing::trace!("[{WORKER_NAME}] import a known note of {pool_contract_id}");
++            let found = with_storage_mut!(s => s.import_note(
++                &pool_contract_id,
++                &address,
++                &kdf_domain,
++                amount,
++                blinding,
++            )?)?;
++            StorageWorkerResponse::NoteImported(found)
++        }
+         StorageWorkerRequest::CheckEventChain {
+             contract_id,
+             published,
+@@ -1817,6 +1842,35 @@ impl Storage for StorageBridge {
+         }
+     }
+ 
++    async fn import_note(
++        &self,
++        pool_contract_id: &str,
++        user_address: &str,
++        kdf_domain: &str,
++        amount: NoteAmount,
++        blinding: Field,
++    ) -> Result<bool, Error> {
++        match self
++            .call(
++                StorageWorkerRequest::ImportNote {
++                    pool_contract_id: pool_contract_id.to_string(),
++                    address: user_address.to_string(),
++                    kdf_domain: kdf_domain.to_string(),
++                    amount,
++                    blinding,
++                },
++                30_000,
++            )
++            .await
++        {
++            Ok(StorageWorkerResponse::NoteImported(found)) => Ok(found),
++            Ok(_) => Err(Error::Other(anyhow::anyhow!(
++                "unexpected storage response importing a note"
++            ))),
++            Err(e) => Err(Error::Other(e)),
++        }
++    }
++
+     async fn pool_has_commitments(
+         &self,
+         pool_contract_id: &str,

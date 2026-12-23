@@ -5,6 +5,7 @@ import type { CompanyKeys } from "./keys.ts";
 import type { Network } from "./network.ts";
 import { lowestBids, openBids, type OpenedBid } from "./open-bids.ts";
 import type { RfqReader, RfqView } from "./rfq.ts";
+import { agreedBids } from "./witness.ts";
 
 export type AwardStage = "proving" | CallStage;
 
@@ -102,11 +103,7 @@ export class Awarder {
 
   /** Reads everything again: the supplier list may have changed since the buyer opened the page. */
   async #open(keys: CompanyKeys, rfqId: number): Promise<{ rfq: RfqView; bids: OpenedBid[] }> {
-    const [rfq, bids, approved] = await Promise.all([
-      this.#reader.rfq(rfqId),
-      this.#reader.bids(rfqId),
-      this.#reader.approvedSuppliers(),
-    ]);
+    const [{ rfq, bids }, approved] = await Promise.all([agreedBids(this.#reader, rfqId), this.#reader.approvedSuppliers()]);
     if (rfq.phase !== "closed") throw new AwardError("already-decided");
     return { rfq, bids: await openBids(this.#network, rfq, bids, approved, keys.encryptionSeed) };
   }

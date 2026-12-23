@@ -158,9 +158,12 @@ export class TernaServer {
     if (!response.ok) throw new ServerError("unavailable");
   }
 
+  /** Null when the server does not have it. */
   async request(hash: string): Promise<Uint8Array<ArrayBuffer> | null> {
     const response = await this.#send(`/requests/${hash}`);
-    return response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+    if (response.status === 404) return null;
+    if (!response.ok) throw new ServerError("unavailable");
+    return new Uint8Array(await response.arrayBuffer());
   }
 
   async askToSupply(keys: CompanyKeys, name: string): Promise<void> {

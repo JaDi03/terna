@@ -1,13 +1,15 @@
 import { mainnetClient, roundAt } from "tlock-js";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { awardInputs } from "../src/award.ts";
+import { Awarder, awardInputs } from "../src/award.ts";
 import { bidContext, sealBid, type BidSecret } from "../src/bid-envelope.ts";
 import { closeSignature } from "../src/drand.ts";
 import { toHex } from "../src/hex.ts";
 import { testnet } from "../src/network.ts";
 import { lowestBids, openBids, type OpenedBid } from "../src/open-bids.ts";
 import { noteCommitment } from "../src/poseidon2.ts";
-import type { BidView } from "../src/rfq.ts";
+import type { ContractCaller } from "../src/contract-call.ts";
+import { deriveCompanyKeys } from "../src/keys.ts";
+import type { BidView, RfqReader, RfqView } from "../src/rfq.ts";
 import { encryptionKeyOf } from "../src/sealed-box.ts";
 
 const seed = () => crypto.getRandomValues(new Uint8Array(32));
@@ -89,6 +91,19 @@ describe("opening the bids of a closed RFQ", () => {
     for (const drandSignature of [toHex(await closeSignature(20_000_000n)), rfq.drandSignature.slice(2)]) {
       await expect(openBids(network, { ...rfq, drandSignature }, bids, everyone, buyer)).rejects.toThrow("not drand's signature");
     }
+  });
+
+  it("marks nobody invalid on the word of one node", async () => {
+    const keys = await deriveCompanyKeys(new Uint8Array(32).fill(5));
+    const closed = { ...rfq, phase: "closed", buyerEncryptionKey: await encryptionKeyOf(keys.encryptionSeed), closesAt: new Date(), bond: 1n, invited: [id(1)] } as unknown as RfqView;
+    const bid = await deliver(1, secret(50_000_000n), { readers: [closed.buyerEncryptionKey, network.auditorEncryptionKey, rfq.buyerEncryptionKey] });
+    const node = (bids: BidView[], witnesses: RfqReader[]) =>
+      ({ rfq: () => Promise.resolve(closed), bids: () => Promise.resolve(bids), approvedSuppliers: () => Promise.resolve([id(1)]), witnesses }) as unknown as RfqReader;
+    const call = vi.fn();
+    const lying = node([{ ...bid, envelope: bid.envelope.slice(0, -1) }], [node([bid], [])]);
+    const awarder = new Awarder(network, lying, { call } as unknown as ContractCaller);
+    await expect(awarder.closeWithoutAward(keys, 9, () => undefined)).rejects.toThrow("second node");
+    expect(call).not.toHaveBeenCalled();
   });
 
   it("does not open before the contract has the signature", async () => {

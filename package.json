@@ -12,12 +12,14 @@
   },
   "scripts": {
     "lint": "eslint . --max-warnings=0",
-    "dev": "pnpm --filter @terna/server dev",
+    "dev": "pnpm --parallel --filter @terna/web --filter @terna/server dev",
     "setup:testnet": "pnpm --filter @terna/server setup:testnet",
     "auditor-keys": "pnpm --silent --filter @terna/client auditor-keys",
+    "build": "pnpm --filter @terna/web build",
     "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
     "test:client": "pnpm --filter @terna/client test",
     "test:server": "pnpm --filter @terna/server test",
+    "test:web": "pnpm --filter @terna/web test",
     "test:scripts": "bash scripts/deploy-pool.test.sh && bash scripts/deploy-rfq.test.sh",
     "test:circuits": "pnpm --filter @terna/award-circuit test",
     "test:contracts": "cargo test -p terna-rfq --locked"

@@ -30,6 +30,8 @@ let keys: AuditorKeys & { identity: Keypair };
 let files: AuditFiles | null;
 let last: Awaited<ReturnType<RfqReader["anchored"]>>;
 const onChain: Stray[] = [{ changeNote: 5n, amount: 10n }];
+/** What the second node says instead, when it does not agree. */
+let other: { bids?: BidView[]; files?: AuditFiles; strays?: Stray[] };
 const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 /** Every request the server got, as text. */
 const bodies = () => request.mock.calls.map(([, init]) => (typeof init?.body === "string" ? init.body : ""));
@@ -49,15 +51,24 @@ beforeAll(async () => {
   });
   bids = await Promise.all([deliver(good, secret.price), deliver(bad, 60_000_000n)]);
   const drandSignature = toHex(await closeSignature(ROUND));
-  rfq = { id: 3, phase: "paid", closesAt: new Date("2026-01-01T00:00:00Z"), drandRound: ROUND, drandSignature, buyerEncryptionKey } as RfqView;
-  const reader = { rfq: () => Promise.resolve(rfq), bids: () => Promise.resolve(bids), anchored: () => Promise.resolve(last) } as unknown as RfqReader;
-  const audit = (() => Promise.resolve({ files })) as unknown as typeof auditFromChain;
-  signer = new AuditSigner(network, reader, new TernaServer(network), audit, () => Promise.resolve(onChain));
+  rfq = { id: 3, phase: "paid", closesAt: new Date("2026-01-01T00:00:00Z"), drandRound: ROUND, drandSignature, buyerEncryptionKey, bond: 10_000_000n } as RfqView;
+  const second = { ...network, rpcUrl: "https://second-node.test" };
+  const witness = { network: second, rfq: () => Promise.resolve(rfq), bids: () => Promise.resolve(other.bids ?? bids) };
+  const reader = {
+    rfq: () => Promise.resolve(rfq),
+    bids: () => Promise.resolve(bids),
+    anchored: () => Promise.resolve(last),
+    witnesses: [witness],
+  } as unknown as RfqReader;
+  const audit = ((from: typeof testnet) => Promise.resolve({ files: from === second ? (other.files ?? files) : files })) as unknown as typeof auditFromChain;
+  const strays = (from: typeof testnet) => Promise.resolve(from === second ? (other.strays ?? onChain) : onChain);
+  signer = new AuditSigner(network, reader, new TernaServer(network), audit, strays);
   keys = { viewKey, identity };
 });
 beforeEach(() => {
   files = { report: "", record: "", reportHash: "11".repeat(32), recordHash: "22".repeat(32) };
   last = null;
+  other = {};
   request.mockReset().mockImplementation(() => Promise.resolve(Response.json({ status: "sent", hash: "00" })));
   vi.stubGlobal("fetch", request);
 });
@@ -111,6 +122,17 @@ describe("the auditor's own signature", () => {
     files = null;
     last = null;
     expect(await signer.anchor(keys, 3, seen)).toEqual({ status: "not-waiting" });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("is not given to what only one node says", async () => {
+    const [first, ...rest] = bids;
+    if (!first || !files) throw new Error("no bids");
+    const damaged = { ...first, envelope: first.envelope.slice(0, -1) };
+    other = { bids: [damaged, ...rest], files: { ...files, recordHash: "33".repeat(32) }, strays: [] };
+    await expect(signer.rule(keys, 3, good, false, IN_TIME)).rejects.toThrow("second node");
+    await expect(signer.anchor(keys, 3, files)).rejects.toThrow("second node");
+    await expect(signer.confirmStray(keys, 3, good, { changeNote: 5n, amount: 10n })).rejects.toThrow("second node");
     expect(request).not.toHaveBeenCalled();
   });
 
