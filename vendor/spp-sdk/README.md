@@ -7,7 +7,7 @@ own threads and needs its files as they are.
   `95f1e4590b3ef0bec5d836d2f51d2b47b42e290e`, version 0.5.0, Apache-2.0.
 - Changes: `terna.patch`. A note can be created with a chosen blinding, a pool transaction can be
   proven without sending it, a note can be added from its amount and blinding, and the prover accepts
-  an application's own circuit.
+  an application's own circuit and has 120 seconds for each proof instead of 30.
 - Two circuits are included: the one of Terna's pool (`policy_tx_2_2_gvk_T`) and `keyOwnership`, which
   the SDK always prepares. Compiled circuits contain
   circomlib (LGPL-3.0): the licenses are in `dist/licenses`, and their source is
