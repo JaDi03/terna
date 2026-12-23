@@ -1,0 +1,43 @@
+# Terna's public entry: HTTPS with an automatic certificate for TERNA_DOMAIN.
+{$TERNA_DOMAIN} {
+	encode zstd gzip
+	root * /srv
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' https://soroban-testnet.stellar.org https://soroban-rpc.testnet.stellar.gateway.fm https://rpc.ankr.com https://drand.cloudflare.com https://api.drand.sh https://api2.drand.sh https://api3.drand.sh; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		# the multithreaded prover needs a cross-origin isolated page
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Embedder-Policy "require-corp"
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy server:8787
+	}
+
+	handle /bootnode/healthz {
+		uri strip_prefix /bootnode
+		reverse_proxy bootnode:8080
+	}
+
+	# the pool's history, older than what the public RPC keeps: the server counts who asks
+	handle /bootnode/* {
+		reverse_proxy server:8787
+	}
+
+	# the build puts a hash in these names, so a browser can keep them; anything else it checks on each visit
+	handle /assets/* {
+		@built file
+		header @built Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -1,0 +1,12 @@
+.git
+.context
+.agents
+**/node_modules
+**/dist
+!apps/web/public/spp/dist
+**/target
+**/.env
+**/.env.*
+!.env.example
+apps/server/data
+circuits/*/build

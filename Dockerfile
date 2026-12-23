@@ -1,0 +1,20 @@
+FROM node:24.24.0-bookworm-slim AS build
+WORKDIR /app
+RUN corepack enable
+COPY . .
+RUN pnpm install --frozen-lockfile
+RUN pnpm build
+
+FROM node:24.24.0-bookworm-slim AS server
+WORKDIR /app
+COPY --from=build --chown=node:node /app /app
+RUN mkdir /data && chown node:node /data
+USER node
+WORKDIR /app/apps/server
+ENV HOST=0.0.0.0 DATA_DIR=/data ENV_FILE=/data/server.env TRUST_PROXY=1
+# the first start creates the server's keys in its volume
+CMD ["sh", "-c", "node scripts/setup-testnet.ts && exec node --env-file=$ENV_FILE src/main.ts"]
+
+FROM caddy:2.11.9-alpine AS web
+COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/apps/web/dist /srv
