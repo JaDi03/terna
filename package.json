@@ -13,7 +13,9 @@
   "scripts": {
     "lint": "eslint . --max-warnings=0",
     "typecheck": "tsc -p tsconfig.json",
-    "test:scripts": "bash scripts/deploy-pool.test.sh"
+    "test:scripts": "bash scripts/deploy-pool.test.sh && bash scripts/deploy-rfq.test.sh",
+    "test:circuits": "pnpm --filter @terna/award-circuit test",
+    "test:contracts": "cargo test -p terna-rfq --locked"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
