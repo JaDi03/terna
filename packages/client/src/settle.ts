@@ -5,11 +5,12 @@ import { bindMessage } from "./create-rfq.ts";
 import { fromHex } from "./hex.ts";
 import { companyId, type CompanyKeys } from "./keys.ts";
 import type { Network } from "./network.ts";
+import { askTwo, WitnessError } from "./nodes.ts";
 import { openBids } from "./open-bids.ts";
 import { joinNotes, PoolError, type Payment, type PoolProof, type PoolWallet } from "./private-pool.ts";
 import type { BidView, RfqReader, RfqView } from "./rfq.ts";
 import { returnedNotes, type SignedStray } from "./stray.ts";
-import { agreedBids, WitnessError } from "./witness.ts";
+import { agreedBids } from "./witness.ts";
 
 export type SettleStage = "proving" | CallStage;
 
@@ -92,12 +93,13 @@ export class Settler {
     const payment: Payment = { amount: price, noteKey, blinding };
     const prove = () =>
       wallet.provePayment(payment, noteEncryptionKey).catch((error: unknown) => {
-        if (error instanceof PoolError) throw error;
+        if (error instanceof PoolError || error instanceof WitnessError) throw error;
         // The winner may have given a key nobody can encrypt to; it finds its note without the notice
         return wallet.provePayment(payment, wallet.noteEncryptionKey);
       });
     return this.#send("pay", [idOf(rfqId)], account, prove, onStage, async () => {
-      return (await this.#reader.rfq(rfqId)).phase === "paid" || wallet.wasPaid(payment);
+      const seen = await askTwo(this.#reader.nodes, (node) => node.rfq(rfqId));
+      return seen.every(({ phase }) => phase === "paid") || wallet.wasPaid(payment);
     });
   }
 

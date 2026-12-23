@@ -1,7 +1,7 @@
 import { hkdfSync } from "node:crypto";
 import { Asset, Keypair, Operation, rpc, TransactionBuilder, xdr, type Transaction } from "@stellar/stellar-sdk";
+import { connect } from "@terna/client";
 import type { Network } from "@terna/client/network";
-import { connect } from "./chain.ts";
 
 const INCLUSION_FEE = "100";
 /** For each operation, when the network is busy. */

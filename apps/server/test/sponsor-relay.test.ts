@@ -177,8 +177,8 @@ it("passes a call from Channels to the backup only when the budget is spent", as
 it("says a call was refused only when it never reached the network", async () => {
   const backup = { submit: vi.fn() };
   const submitSorobanTransaction = vi.fn();
-  const channels = new ChannelsRelay({ submitSorobanTransaction }, backup);
   const answerTo = (message: string, data?: unknown) => {
+    const channels = new ChannelsRelay({ submitSorobanTransaction }, backup);
     submitSorobanTransaction.mockRejectedValueOnce(new PluginExecutionError(message, data));
     return channels.submit(call, "start");
   };
@@ -188,6 +188,65 @@ it("says a call was refused only when it never reached the network", async () =>
   expect(await answerTo("something new", { code: "A_CODE_OF_TOMORROW" })).toEqual({ status: "unknown" });
   expect(await answerTo("no code")).toEqual({ status: "unknown" });
   expect(await answerTo("Transaction failed", { code: "ONCHAIN_FAILED", details: { hash: "ab" } })).toEqual({ status: "sent", hash: "ab" });
-  expect(await answerTo("All channel accounts in use", { code: "POOL_CAPACITY" })).toEqual({ status: "refused" });
+  expect(await answerTo("Invalid call", { code: "INVALID_XDR" })).toEqual({ status: "refused" });
   expect(backup.submit).not.toHaveBeenCalled();
+});
+
+describe("when Channels is down", () => {
+  const backup = { submit: vi.fn<Relay["submit"]>() };
+  const submitSorobanTransaction = vi.fn();
+  let clock: number;
+  let channels: ChannelsRelay;
+  beforeEach(() => {
+    clock = 1_000_000;
+    backup.submit.mockReset().mockResolvedValue({ status: "sent", hash: "bb" });
+    submitSorobanTransaction.mockReset().mockResolvedValue({ hash: "aa" });
+    channels = new ChannelsRelay({ submitSorobanTransaction }, backup, () => clock);
+  });
+
+  it.each([
+    ["All channel accounts in use", { code: "POOL_CAPACITY" }],
+    ["Relayer unavailable", { code: "RELAYER_UNAVAILABLE" }],
+    // What Channels answers on Testnet to a key it does not take
+    ["Unauthorized", undefined],
+  ])("sends from Terna's own account what Channels says it did not send: %s", async (message, details) => {
+    submitSorobanTransaction.mockRejectedValueOnce(new PluginExecutionError(message, details));
+    expect(await channels.submit(call, "follow")).toEqual({ status: "sent", hash: "bb" });
+    expect(backup.submit).toHaveBeenCalledWith(call, "follow");
+  });
+
+  it("never sends twice a call that may be on its way, and sends the next ones another way for a while", async () => {
+    submitSorobanTransaction.mockRejectedValueOnce(new Error("timeout"));
+    expect(await channels.submit(call, "start")).toEqual({ status: "unknown" });
+    expect(backup.submit).not.toHaveBeenCalled();
+    expect(await channels.submit(call, "start")).toEqual({ status: "sent", hash: "bb" });
+    expect(submitSorobanTransaction).toHaveBeenCalledTimes(1);
+    clock += 10 * 60_000;
+    expect(await channels.submit(call, "start")).toEqual({ status: "sent", hash: "aa" });
+  });
+
+  it("lets one call at a time find out whether Channels is back", async () => {
+    submitSorobanTransaction.mockRejectedValue(new Error("timeout"));
+    await channels.submit(call, "start");
+    clock += 10 * 60_000;
+    const first = channels.submit(call, "start");
+    expect(await channels.submit(call, "start")).toEqual({ status: "sent", hash: "bb" });
+    expect(await first).toEqual({ status: "unknown" });
+    expect(submitSorobanTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([new PluginExecutionError("Forbidden"), new Error("timeout")])("sends the second try of a person alone, who waits until the first is lost: %s", async (error) => {
+    submitSorobanTransaction.mockRejectedValue(error);
+    expect(await channels.submit(call, "start")).toEqual({ status: "unknown" });
+    // The 45 seconds Channels can take, and the 27 ledgers until the signature runs out
+    clock += 45_000 + 27 * 6_000;
+    expect(await channels.submit(call, "start")).toEqual({ status: "sent", hash: "bb" });
+  });
+
+  it("goes back to Channels when the backup cannot pay either", async () => {
+    submitSorobanTransaction.mockRejectedValueOnce(new Error("timeout"));
+    await channels.submit(call, "start");
+    backup.submit.mockResolvedValue({ status: "refused" });
+    expect(await channels.submit(call, "start")).toEqual({ status: "sent", hash: "aa" });
+  });
 });

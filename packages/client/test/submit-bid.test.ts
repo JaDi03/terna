@@ -1,5 +1,5 @@
 import { scValToNative, type Keypair, type xdr } from "@stellar/stellar-sdk";
-import { mainnetClient, roundAt } from "tlock-js";
+import { defaultChainInfo, roundAt } from "tlock-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CallResult, ContractCaller } from "../src/contract-call.ts";
 import { companyId, deriveCompanyKeys, type CompanyKeys } from "../src/keys.ts";
@@ -20,6 +20,8 @@ let rfq: RfqView;
 /** What each node says, the witness second. */
 let nodes: [RfqView, RfqView | Error];
 let bids: BidView[];
+/** Bids that only the first node says the contract holds. */
+let lie: BidView[];
 let answers: CallResult[];
 let steps: string[];
 let signers: string[];
@@ -27,14 +29,14 @@ const spent = vi.fn<() => Promise<boolean>>();
 const proveJoin = vi.fn<PoolWallet["proveJoin"]>();
 const joinOnce = { ...proof, spent: () => Promise.resolve(true) };
 
-const nodeOf = (at: 0 | 1, witnesses: RfqReader[]) =>
+const nodeOf = (at: 0 | 1, alone: RfqReader[] = []) =>
   ({
-    witnesses,
+    nodes: alone,
     rfq: () => {
       const said = nodes[at];
       return said instanceof Error ? Promise.reject(said) : Promise.resolve(said);
     },
-    bids: () => Promise.resolve(bids),
+    bids: () => Promise.resolve(at === 0 ? [...bids, ...lie] : bids),
   }) as unknown as RfqReader;
 const wallet = {
   noteKey: 1001n,
@@ -56,18 +58,17 @@ const submitter = new BidSubmitter(
   testnet,
   { openAccount } as unknown as TernaServer,
   { call } as unknown as ContractCaller,
-  nodeOf(0, [nodeOf(1, [])]),
+  nodeOf(0, [nodeOf(0), nodeOf(1)]),
 );
 const submit = (price = PRICE, from = wallet) => submitter.submit(supplier, from, rfq, price, () => undefined);
 
 beforeEach(async () => {
   supplier = await deriveCompanyKeys(new Uint8Array(32).fill(3));
-  const info = await mainnetClient().chain().info();
   rfq = {
     id: 9,
     phase: "open",
     closesAt,
-    drandRound: BigInt(roundAt(closesAt.getTime() + 30_000, info)),
+    drandRound: BigInt(roundAt(closesAt.getTime() + 30_000, defaultChainInfo)),
     invited: [companyId(supplier)],
     buyer: "ab".repeat(32),
     buyerEncryptionKey: await encryptionKeyOf(new Uint8Array(32).fill(4)),
@@ -77,6 +78,7 @@ beforeEach(async () => {
   } as RfqView;
   nodes = [rfq, rfq];
   bids = [];
+  lie = [];
   answers = [];
   steps = [];
   signers = [];
@@ -150,6 +152,14 @@ describe("a quote the contract refuses", () => {
     spent.mockResolvedValue(true);
     await expect(submit()).rejects.toThrow("deposit-alone");
     expect(steps.filter((step) => step === "submit_bid")).toHaveLength(1);
+  });
+
+  it("is not called delivered on the word of one node", async () => {
+    answers = [refused];
+    spent.mockImplementation(() => Promise.resolve(false));
+    lie = [{ supplier: companyId(supplier), commitment: "0x1", envelope: new Uint8Array(1), bond: "Held" }];
+    await expect(submit()).rejects.toThrow("second node");
+    expect(steps).not.toContain("submit_bid");
   });
 
   it("is never called refused when nobody can tell where the deposit is", async () => {

@@ -49,7 +49,7 @@ beforeEach(() => {
   relay.mockClear();
   outcome.mockReset();
   const saveRequest = (hash: string) => Promise.resolve(void hashes.push(hash));
-  creator = new RfqCreator(testnet, { saveRequest, openAccount: () => Promise.resolve(), relay } as unknown as TernaServer, { witnesses: [witness] } as unknown as RfqReader);
+  creator = new RfqCreator(testnet, { saveRequest, openAccount: () => Promise.resolve(), relay } as unknown as TernaServer, { nodes: [witness, witness] } as unknown as RfqReader);
 });
 afterEach(() => {
   expect(hashes.length).toBe(relay.mock.calls.length);

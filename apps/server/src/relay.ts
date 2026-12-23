@@ -123,6 +123,18 @@ const UNSENT_CODES = new Set([
   "FEE_LIMIT_EXCEEDED",
 ]);
 
+/** Of those, the ones that say Channels itself cannot send now, whatever the call. */
+const DOWN_CODES = new Set([
+  "NO_CHANNELS_CONFIGURED",
+  "POOL_CAPACITY",
+  "RELAYER_UNAVAILABLE",
+  "FAILED_TO_GET_SEQUENCE",
+  "SIMULATION_NETWORK_ERROR",
+  "SIMULATION_RPC_FAILURE",
+]);
+/** How long the backup goes first after Channels did not answer: longer than a person waits to know that a call was lost. */
+const REST_MS = 10 * 60_000;
+
 interface ErrorDetails {
   code?: unknown;
   details?: { hash?: unknown } | null;
@@ -132,26 +144,47 @@ interface ErrorDetails {
 const isOutOfBudget = (error: PluginExecutionError, code: unknown) =>
   code === "FEE_LIMIT_EXCEEDED" || error.message.includes("exceeds remaining budget");
 
-/** Sends calls through OpenZeppelin Channels, which pays the network fee, or through `backup` once its budget is spent. */
+/** Channels is down for every call, or no longer takes the API key; nothing was sent. */
+const cannotSend = (error: PluginExecutionError, code: unknown) =>
+  (typeof code === "string" && DOWN_CODES.has(code)) || error.message === "Unauthorized";
+
+/** Sends calls through OpenZeppelin Channels, which pays the network fee, or through `backup` once its budget is spent or while it is down. */
 export class ChannelsRelay implements Relay {
   readonly #client: Pick<ChannelsClient, "submitSorobanTransaction">;
   readonly #backup: Relay;
+  readonly #now: () => number;
+  #downUntil = 0;
 
-  constructor(client: Pick<ChannelsClient, "submitSorobanTransaction">, backup: Relay) {
+  constructor(client: Pick<ChannelsClient, "submitSorobanTransaction">, backup: Relay, now = Date.now) {
     this.#client = client;
     this.#backup = backup;
+    this.#now = now;
   }
 
   async submit(call: Call, lane: Lane): Promise<RelayResult> {
+    if (this.#now() < this.#downUntil) {
+      const result = await this.#backup.submit(call, lane);
+      if (result.status !== "refused") return result;
+    } else if (this.#downUntil > 0) {
+      // This call finds out whether Channels is back; the ones that come meanwhile do not wait for it
+      this.#downUntil = this.#now() + REST_MS;
+    }
     try {
       const { hash } = await this.#client.submitSorobanTransaction(call);
+      this.#downUntil = 0;
       return hash ? { status: "sent", hash } : { status: "unknown" };
     } catch (error) {
       // The error object carries the API key in its request settings: log its message only
       console.error("relay:", error instanceof Error ? `${error.name}: ${error.message}` : "unknown error");
-      if (!(error instanceof PluginExecutionError)) return { status: "unknown" };
+      if (!(error instanceof PluginExecutionError)) {
+        // It may have been sent all the same, so only the calls after this one go another way
+        this.#downUntil = this.#now() + REST_MS;
+        return { status: "unknown" };
+      }
       const { code, details } = (error.errorDetails ?? {}) as ErrorDetails;
-      if (isOutOfBudget(error, code)) return this.#backup.submit(call, lane);
+      if (isOutOfBudget(error, code) || cannotSend(error, code)) return this.#backup.submit(call, lane);
+      const answered = typeof details?.hash === "string" || (typeof code === "string" && UNSENT_CODES.has(code));
+      this.#downUntil = answered ? 0 : this.#now() + REST_MS;
       if (typeof code === "string" && UNSENT_CODES.has(code)) return { status: "refused" };
       // It was sent: whether it got in, failed there or is still on its way, its hash tells
       return typeof details?.hash === "string" ? { status: "sent", hash: details.hash } : { status: "unknown" };

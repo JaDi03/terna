@@ -1,6 +1,6 @@
 import { Account, Contract, Keypair, nativeToScVal, rpc, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ContractCaller } from "../src/contract-call.ts";
+import { ContractCaller, outcomeOf } from "../src/contract-call.ts";
 import { testnet } from "../src/network.ts";
 import { TernaServer } from "../src/server.ts";
 
@@ -28,7 +28,7 @@ function transaction(contract: string, method: string, args: xdr.ScVal[]) {
       signature: xdr.ScVal.scvVoid(),
     }),
   );
-  return { envelope: built.toEnvelope(), entry: new xdr.SorobanAuthorizationEntry({ credentials, rootInvocation: root }) };
+  return { func: operation.func, envelope: built.toEnvelope(), entry: new xdr.SorobanAuthorizationEntry({ credentials, rootInvocation: root }) };
 }
 
 const wanted = transaction(testnet.poolContract, "transact", amount(5n));
@@ -42,6 +42,8 @@ const found = (status: string, latestLedger: number, envelopeXdr = wanted.envelo
 const asks = (entry: xdr.SorobanAuthorizationEntry) => {
   simulate.mockResolvedValue({ latestLedger: 100, result: { auth: [entry] } } as unknown as rpc.Api.SimulateTransactionResponse);
 };
+/** The next answer, from both nodes. */
+const next = (answer: rpc.Api.GetTransactionResponse) => look.mockResolvedValueOnce(answer).mockResolvedValueOnce(answer);
 const call = async () => {
   const result = new ContractCaller(testnet, new TernaServer(testnet)).call(testnet.poolContract, "transact", amount(5n), signer, () => undefined);
   const settled = result.catch((error: unknown) => error);
@@ -84,19 +86,35 @@ describe("calling a contract", () => {
   });
 
   it("asks again when the network fails after sending, instead of failing", async () => {
-    look.mockRejectedValueOnce(new TypeError("fetch failed")).mockResolvedValueOnce(found("NOT_FOUND", 101)).mockResolvedValue(found("SUCCESS", 102));
+    for (let node = 0; node < 3; node++) look.mockRejectedValueOnce(new TypeError("fetch failed"));
+    next(found("NOT_FOUND", 101)).mockResolvedValue(found("SUCCESS", 102));
     expect(await call()).toEqual({ status: "confirmed", transaction: "aa" });
     expect(relay).toHaveBeenCalledTimes(1);
   });
 
   it("does not say no until the signature runs out", async () => {
-    look.mockResolvedValueOnce(found("NOT_FOUND", 124)).mockResolvedValueOnce(found("NOT_FOUND", 125)).mockResolvedValue(found("NOT_FOUND", 126));
+    next(found("NOT_FOUND", 124));
+    next(found("NOT_FOUND", 127)).mockResolvedValue(found("NOT_FOUND", 128));
     expect(await call()).toEqual({ status: "expired" });
-    expect(look).toHaveBeenCalledTimes(3);
+    expect(look).toHaveBeenCalledTimes(6);
+  });
+
+  it.each(["SUCCESS", "FAILED", "NOT_FOUND"])("does not take the word of one node (%s) for how it ended", async (status) => {
+    look.mockImplementation(() => Promise.resolve(look.mock.calls.length % 2 ? found(status, 999_999) : found("NOT_FOUND", 101)));
+    expect(await call()).toEqual({ status: "unknown" });
+  });
+
+  it("does not take the number of a new RFQ from one node", async () => {
+    vi.useRealTimers();
+    const signed = { func: wanted.func, auth: [], validUntil: 124 };
+    const gives = (id: bigint) => ({ ...found("SUCCESS", 101), returnValue: nativeToScVal(id, { type: "u64" }) }) as rpc.Api.GetTransactionResponse;
+    look.mockResolvedValueOnce(gives(1n)).mockResolvedValueOnce(gives(9n)).mockResolvedValue(gives(1n));
+    expect(await outcomeOf(testnet, signed, "aa")).toEqual({ status: "confirmed", value: 1n });
+    expect(look).toHaveBeenCalledTimes(4);
   });
 
   it("does not take somebody else's transaction as its own", async () => {
-    look.mockResolvedValueOnce(found("SUCCESS", 101, other.envelope)).mockResolvedValue(found("SUCCESS", 130, other.envelope));
+    next(found("SUCCESS", 101, other.envelope)).mockResolvedValue(found("SUCCESS", 130, other.envelope));
     expect(await call()).toEqual({ status: "expired" });
   });
 
@@ -111,7 +129,7 @@ describe("calling a contract", () => {
   });
 
   it("takes an unreadable answer of the server as unknown, not as a no", async () => {
-    latest.mockResolvedValue({ sequence: 126 } as rpc.Api.GetLatestLedgerResponse);
+    latest.mockResolvedValue({ sequence: 128 } as rpc.Api.GetLatestLedgerResponse);
     for (const body of ["{\"status\":", "null", "<html>"]) {
       relay.mockResolvedValueOnce(new Response(body));
       expect(await call()).toEqual({ status: "expired" });

@@ -1,5 +1,6 @@
 import { Buffer } from "buffer";
-import { defaultChainInfo, mainnetClient, timelockDecrypt, timelockEncrypt, type ChainClient } from "tlock-js";
+import { defaultChainInfo, timelockDecrypt, timelockEncrypt, type ChainClient } from "tlock-js";
+import { drandClient, quicknet } from "./drand.ts";
 import { FIELD, noteCommitment } from "./poseidon2.ts";
 import { open, seal } from "./sealed-box.ts";
 
@@ -69,14 +70,13 @@ export async function sealBid(
   context: string,
   round: bigint,
   check: Bytes,
-  drand: ChainClient = mainnetClient(),
 ): Promise<Bytes> {
   const inner = await seal(encode(bid), readers, context);
   const opened = await open(inner, check, context);
   if (!opened || !fitsNote(decode(opened), noteCommitment(bid.price, bid.noteKey, bid.blinding))) {
     throw new Error("the envelope does not open to this bid");
   }
-  const armored = await timelockEncrypt(Number(round), Buffer.from(inner), drand);
+  const armored = await timelockEncrypt(Number(round), Buffer.from(inner), quicknet);
   const body = armored.replace(AGE_HEADER, "").replace(AGE_FOOTER, "").replace(/\s/g, "");
   return Uint8Array.from(Buffer.from(body, "base64"));
 }
@@ -85,16 +85,9 @@ export async function sealBid(
 export function closedRound(round: bigint, signature: string): ChainClient {
   // The round is over whatever this device's clock says
   const info = { ...defaultChainInfo, genesis_time: 0 };
-  const get = (asked: number) =>
-    asked === Number(round)
-      ? Promise.resolve({ round: asked, randomness: "", signature })
-      : Promise.reject(new Error("the envelope is locked to another round"));
-  return {
-    options: { disableBeaconVerification: true, noCache: false },
-    latest: () => get(Number(round)),
-    get,
-    chain: () => ({ baseUrl: "", info: () => Promise.resolve(info) }),
-  };
+  const sign = (asked: bigint) =>
+    asked === round ? Promise.resolve(signature) : Promise.reject(new Error("the envelope is locked to another round"));
+  return drandClient(sign, info);
 }
 
 /** The bid, or null when this company is not a reader. Throws before the round, if it is damaged or if `required` cannot read it. */
@@ -102,7 +95,7 @@ export async function openBid(
   envelope: Bytes,
   seed: Bytes,
   context: string,
-  drand: ChainClient = mainnetClient(),
+  drand: ChainClient = quicknet,
   required: string[] = [],
 ): Promise<BidSecret | null> {
   const lines = Buffer.from(envelope).toString("base64").match(AGE_LINE) ?? [];

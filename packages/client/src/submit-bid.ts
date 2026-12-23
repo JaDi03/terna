@@ -6,12 +6,13 @@ import { bindMessage } from "./create-rfq.ts";
 import { publishedAt } from "./drand.ts";
 import { companyId, type CompanyKeys } from "./keys.ts";
 import type { Network } from "./network.ts";
+import { askTwo, WitnessError } from "./nodes.ts";
 import { noteCommitment, randomElement } from "./poseidon2.ts";
 import { joinNotes, type PoolWallet } from "./private-pool.ts";
 import { RfqReader, type RfqView } from "./rfq.ts";
 import { encryptionKeyOf } from "./sealed-box.ts";
 import type { TernaServer } from "./server.ts";
-import { agreedRfq, WitnessError } from "./witness.ts";
+import { agreedRfq } from "./witness.ts";
 
 export type BidStage = "sealing" | "proving" | CallStage;
 
@@ -121,8 +122,13 @@ export class BidSubmitter {
     }
   }
 
+  /** The bid of `supplier`, as two nodes see it: on the word of one, a bid could look delivered and not be. */
   async #commitment(rfqId: number, supplier: string): Promise<bigint | null> {
-    const bid = (await this.#reader.bids(rfqId)).find(({ supplier: id }) => id === supplier);
-    return bid ? BigInt(bid.commitment) : null;
+    const [one, two] = await askTwo(this.#reader.nodes, async (node) => {
+      const bid = (await node.bids(rfqId)).find(({ supplier: id }) => id === supplier);
+      return bid ? BigInt(bid.commitment) : null;
+    });
+    if (one !== two) throw new WitnessError();
+    return one;
   }
 }

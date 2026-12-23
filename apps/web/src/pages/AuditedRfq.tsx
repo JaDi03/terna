@@ -1,4 +1,5 @@
 import {
+  askOne,
   auditFromChain,
   auditorEncryptionSeed,
   formatUsdc,
@@ -15,7 +16,7 @@ import {
 } from "@terna/client";
 import { useCallback, useState } from "react";
 import { Link } from "react-router";
-import { auditSigner, caller, network, reader, server, transactionUrl } from "../chain.ts";
+import { auditSigner, caller, reader, server, transactionUrl } from "../chain.ts";
 import { Fact } from "../ui/Fact.tsx";
 import { Hash } from "../ui/Hash.tsx";
 import { namesOf } from "../ui/names.ts";
@@ -64,7 +65,7 @@ interface Props {
 export function AuditedRfq({ id, keys }: Props) {
   const { viewKey } = keys;
   const load = useCallback(async () => {
-    const [audit, anchored] = await Promise.all([auditFromChain(network, reader, viewKey, id), reader.anchored(id)]);
+    const [audit, anchored] = await Promise.all([askOne(reader.nodes, (node) => auditFromChain(node.network, node, viewKey, id)), reader.anchored(id)]);
     return { ...audit, anchored, name: namesOf(audit.names) };
   }, [id, viewKey]);
   const [audit, reload] = useLoad(load);
