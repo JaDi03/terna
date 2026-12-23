@@ -14,7 +14,7 @@ export function Layout() {
         <nav aria-label="Main">
           <NavLink to="/rfqs">RFQs</NavLink>
           <NavLink to="/auditor">Auditor</NavLink>
-          {session && <NavLink to="/balance">Balance</NavLink>}
+          {session && <NavLink to="/wallet">Wallet</NavLink>}
           <NavLink to="/company">{session ? "Your company" : "Sign in"}</NavLink>
         </nav>
       </header>

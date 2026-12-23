@@ -13,7 +13,7 @@ export function ShortBalance({ balance, needed, reason }: { balance: bigint; nee
         Add a larger, round amount and, if the deadline allows, wait before you use it.
       </p>
       <p>
-        <Link to="/balance">Add funds</Link>
+        <Link to="/wallet">Add funds</Link>
       </p>
     </>
   );

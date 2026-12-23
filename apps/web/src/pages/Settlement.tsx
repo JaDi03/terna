@@ -60,7 +60,7 @@ function Move({ label, done, found = done, move, onMoved }: MoveProps) {
   if (pool.state !== "ready") {
     return (
       <p>
-        Your private balance is not open. <Link to="/balance">See why</Link>
+        Your private balance is not open. <Link to="/wallet">See why</Link>
       </p>
     );
   }
@@ -71,7 +71,7 @@ function Move({ label, done, found = done, move, onMoved }: MoveProps) {
     setStage("proving");
     try {
       setTransaction((await move(pool.wallet, setStage)) ?? "");
-      // The money moved whatever happens here; the balance page can read it again
+      // The money moved whatever happens here; the wallet can read it again
       await refresh().catch(() => undefined);
     } catch (error) {
       console.error("settlement:", error);

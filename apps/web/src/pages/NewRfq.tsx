@@ -139,7 +139,7 @@ export function NewRfq() {
       {pool.state === "ready" && (
         <p className="lead">
           You will pay the winner from your private balance, now {formatUsdc(pool.balance)} USDC. If you expect to need more,{" "}
-          <Link to="/balance">add it now</Link>: a deposit made just before a payment lets others connect the two.
+          <Link to="/wallet">add it now</Link>: a deposit made just before a payment lets others connect the two.
         </p>
       )}
       <form className="form" onSubmit={(event) => void submit(event)}>

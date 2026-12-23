@@ -10,7 +10,7 @@ const SALT = encoder.encode("terna/keys/v1");
 export interface CompanyKeys {
   /** Signs as the company; its public key is the company's id on the contract. */
   identity: Keypair;
-  /** Stellar account that deposits to and withdraws from the private pool. */
+  /** Stellar account that receives USDC and deposits it to the private pool. */
   account: Keypair;
   /** Opens what other people encrypt to this company. */
   encryptionSeed: Uint8Array<ArrayBuffer>;
