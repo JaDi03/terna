@@ -1,1 +1,6 @@
 * text=auto eol=lf
+*.zkey binary
+*.patch -text
+*.bin binary
+*.wasm binary
+*.r1cs binary

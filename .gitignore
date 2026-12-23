@@ -5,6 +5,10 @@ node_modules/
 dist/
 target/
 *.wasm
+!contracts/terna-rfq/vendor/pool_gvk.wasm
+!contracts/terna-rfq/vendor/award_verifier.wasm
+# soroban-sdk test snapshots change on every run (fresh test keys)
+test_snapshots/
 
 # coverage
 coverage/
@@ -20,3 +24,6 @@ coverage/
 # OS
 .DS_Store
 Thumbs.db
+
+# circuit build output; the keys in circuits/*/keys are tracked
+circuits/*/build/

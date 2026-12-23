@@ -7,9 +7,11 @@ in full.
 
 ## Status
 
-Work in progress. The private USDC pool is deployed on Testnet (contract IDs in
-`deployments/testnet/spp-deployments.json`); the RFQ contract and the app do not exist yet. Each
-part is added with its own change, and this README is updated with it.
+Work in progress. The private USDC pool and the RFQ contract are deployed on Testnet (contract IDs in
+`deployments/testnet/spp-deployments.json` and `deployments/testnet/rfq.json`), with the circuit that proves each
+award. The app does not exist yet. Each part is added with its own change, and this README is updated with it.
+
+The price a supplier asks for is its **quote**. The contract calls it a `bid`, and the security deposit a `bond`.
 
 ## How to run
 
@@ -23,12 +25,89 @@ pnpm typecheck
 
 There is no demo to start yet.
 
+## Build and test the RFQ contract
+
+`contracts/terna-rfq` is a Soroban contract that runs one purchase from request to payment:
+
+1. The buyer invites suppliers from the contract's list and can seal a maximum price.
+2. Until the close time, each supplier posts a sealed envelope, a commitment that hides its price,
+   and a fixed security deposit paid from the private pool.
+3. After the close time, anyone can submit the drand quicknet signature that opens the envelopes.
+   The contract checks it on chain.
+4. The buyer marks the envelopes that do not open and awards with a zero-knowledge proof that the
+   winner holds the lowest of the other quotes within the maximum price. Without a valid proof the
+   contract refuses the award.
+5. The buyer pays inside the pool. The contract lets the payment through only if it is the exact
+   amount the winner offered, to the winner.
+6. Valid deposits go back to their supplier. The deposit of an envelope marked invalid waits for the
+   auditor's signed ruling: the buyer gets it if the mark was right, the supplier if it was false or
+   if there is no ruling 14 days after the close time.
+
+No price is ever public. The contract cannot tell whether an envelope marked invalid really was; the
+auditor opens the same envelopes. The quote of a supplier the operator removes from the list before the
+award does not count either, and the award event names that supplier. A false mark never costs the supplier its deposit, but the award made
+with it stands, and the auditor reports it.
+
+Step 5 is one check, in `contracts/terna-rfq/src/committed_payment.rs`:
+
+```rust
+if proof.output_commitment0 != *c_pay {
+    return Err(PaymentError::WrongNote);
+}
+```
+
+A supplier's commitment, `c_pay`, is the fingerprint of the pool note that would pay its quote: its
+price, to its key. The pool proves that the payment creates the note it declares, so comparing the
+two fingerprints is enough to know the amount and the recipient are right without seeing either.
+The module knows nothing about purchases, so other contracts can use it as it is.
+
+Requirements: Rust installed with [rustup](https://rustup.rs) (it fetches the toolchain pinned in
+`rust-toolchain.toml`). Building the wasm also needs the
+[Stellar CLI](https://developers.stellar.org/docs/tools/cli). It writes its version into the wasm: use 30.1.0
+to get the hash in `deployments/testnet/rfq.json`.
+
+```bash
+pnpm test:contracts                             # cargo test -p terna-rfq --locked
+stellar contract build --package terna-rfq      # writes target/wasm32v1-none/release/terna_rfq.wasm
+```
+
+The tests use a simulated pool that moves the token but does not check proofs, a real drand
+beacon, and real award proofs checked by the real verifier contract. The pool interface and the
+verifier are in `contracts/terna-rfq/vendor` with their source and hash.
+
+## Award circuit
+
+`circuits/terna-award/award.circom` proves that an award is right without showing any price: every
+valid quote matches its commitment, every valid quote is inside the pool's limits, and the winner's price
+is the lowest and within the buyer's maximum. It can also prove that no quote fits. It handles up to
+10 quotes and uses the same hash as the pool, so a quote's commitment is also the note that pays it.
+
+Requirements: the ones in "How to run", Bash with `git` (Linux, macOS or WSL) and
+[circom 2.2.3](https://github.com/iden3/circom/releases/tag/v2.2.3) on the `PATH`.
+
+```bash
+pnpm --filter @terna/award-circuit build   # fetches the pinned circuit libraries and compiles
+pnpm test:circuits                         # real proofs, honest and dishonest
+```
+
+The proving and verification keys are in `circuits/terna-award/keys`. They come from the public
+Hermez Powers of Tau, one contribution of ours and a public drand beacon (`keys/ceremony.json`).
+That is enough for Testnet only: real money needs a setup with independent contributors. A change
+to the circuit needs new keys, verifier and test proofs, in this order:
+
+```bash
+cd circuits/terna-award
+scripts/setup.sh --replace     # compiles the circuit first; also needs curl, jq, b2sum and sha256sum
+scripts/build-verifier.sh      # also needs Rust and the Stellar CLI
+pnpm vectors
+```
+
 ## Deploy the private USDC pool (Testnet)
 
 Payments run inside a USDC pool of
 [Stellar Private Payments](https://github.com/NethermindEth/stellar-private-payments). Its settings
-live in `deployments/testnet/pool.json`: only notes whose key is on the pool's allowlist can be
-deposited, transferred or withdrawn, the auditor's Global View Key can read every payment, and the
+live in `deployments/testnet/pool.json`: anyone can deposit, transfer and withdraw without asking,
+the auditor's Global View Key can read every payment, and the
 pool charges no fee. The fee and the deposit limits cannot change after deployment.
 
 Requirements: Bash on Linux, macOS or WSL (Git Bash on Windows lacks `jq` and `bc`), `git`, `jq`,
@@ -56,6 +135,40 @@ Pass `--replace` to deploy a new one on purpose. If the deployment's final check
 still writes the manifest: check the pool with Stellar Private Payments'
 `deployments/scripts/verify-deployment.sh` before using it. Tests for the script's own checks:
 `pnpm test:scripts`.
+
+## Deploy the RFQ contract (Testnet)
+
+The RFQ contract works against the pool deployed in the previous section: the script takes the
+pool and its token from `deployments/testnet/spp-deployments.json`, and the smallest and largest
+amount from `deployments/testnet/pool.json`. No deposit or awarded price can go outside those limits.
+It deploys two contracts: the award verifier in `contracts/terna-rfq/vendor`, then the RFQ
+contract, which only accepts awards that verifier approves.
+
+Requirements: Bash on Linux, macOS or WSL, `jq`, `sha256sum`, the Stellar CLI and Rust as above.
+
+The repository already holds the contract IDs of our own Testnet deployment, so in a clone both deploy scripts
+stop unless you pass `--replace`. The RFQ contract keeps its pool for life: after deploying a new pool, deploy
+a new RFQ contract too.
+
+```bash
+scripts/deploy-rfq.sh testnet --deployer terna-deployer \
+  --auditor-identity <64 hex characters> --auditor-enc-pk <64 hex characters>
+```
+
+The deployer becomes the contract admin, which can only add and remove suppliers.
+`--auditor-identity` is the auditor's Ed25519 public key, the only key that can anchor audit
+reports, rule on invalid marks and sign whose deposit reached the contract without a quote;
+`--auditor-enc-pk` is the public key the apps seal the inner layer of each envelope to. It comes from
+the pool's Global View Key: with any other value the auditor can never open a quote, and the script cannot
+tell. The command that prints both values from the auditor's files is not in this repository yet: it comes
+with the client library. Until then, do not deploy a new RFQ contract.
+Both are fixed for the life of the contract. The script builds the contract, deploys it, writes
+`deployments/testnet/rfq.json` and reads the configuration back from the chain. Like the pool
+script, it refuses to run again once that file exists unless you pass `--replace`.
+
+Contract data stays live for 30 days after it was last written and the contract itself for 7 after its last use; after
+that the network archives it and the next call restores it. `stellar contract extend` keeps it
+live for longer.
 
 ## License
 

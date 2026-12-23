@@ -1,0 +1,20 @@
+[package]
+name = "terna-rfq"
+version = "0.1.0"
+description = "Sealed-bid RFQ with drand time locks, awards proven in zero knowledge, and bonds and payments through a Stellar Private Payments pool."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true, features = ["hazmat-crypto"] }
+soroban-poseidon = "30.0.0"
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+ed25519-dalek = { version = "2.2.0", features = ["rand_core"] }
+rand_core = { version = "0.6.4", features = ["getrandom"] }
