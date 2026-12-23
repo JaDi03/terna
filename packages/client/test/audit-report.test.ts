@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { Buffer } from "buffer";
+import { describe, expect, it, vi } from "vitest";
+import deployment from "../../../deployments/testnet/rfq.json" with { type: "json" };
 import { anchorMessage, writeFiles } from "../src/audit-report.ts";
-import type { AuditResult, Decision } from "../src/audit.ts";
-import { toHex } from "../src/hex.ts";
+import { readDecision, type AuditResult, type Decision } from "../src/audit.ts";
+import * as events from "../src/events.ts";
+import { fromHex, toHex } from "../src/hex.ts";
 import { testnet } from "../src/network.ts";
 import { noteCommitment } from "../src/poseidon2.ts";
 import type { RfqView } from "../src/rfq.ts";
@@ -46,6 +50,54 @@ describe("the auditor's files", () => {
     const { reportHash, recordHash } = await write({ verdict: "fraud" });
     expect(reportHash).not.toBe((await write()).reportHash);
     expect(recordHash).not.toBe((await write()).recordHash);
+  });
+
+  describe("name the award proof", () => {
+    const [low, marked, removed, broken, gone] = ["a1", "a2", "a3", "a4", "a5"].map((id) => id.repeat(32)) as [string, string, string, string, string];
+    const quote = (id: string, change: Partial<AuditResult["bids"][number]> = {}) =>
+      ({ supplier: id, commitment, standing: "valid", secret, marked: false, bond: "Held", ...change }) as const;
+    const unopened = { standing: "invalid", secret: null } as const;
+    // `gone` was removed from the supplier list and its envelope does not open either
+    const all = [quote(low), quote(marked, { marked: true }), quote(removed, { standing: "removed" }), quote(broken, unopened), quote(gone, unopened)];
+    const proofIn = async (change: Partial<Decision>, { hasCeiling = false, bids = all } = {}) => {
+      const audit = { rfq: { ...rfq, hasCeiling }, result: { ...result, bids }, payment: null, names: new Map<string, string>() };
+      const { report, record } = await writeFiles(testnet, audit, { ...decision, invalid: [marked], removed: [removed, gone], ...change });
+      const [inReport, inRecord] = [report, record].map((text) => (JSON.parse(text) as { awardProof: unknown }).awardProof);
+      expect(inRecord).toEqual(inReport);
+      return inRecord;
+    };
+    const proof = { verifier: deployment.config.award_verifier, transaction: "award-tx" };
+
+    it("with the quotes the contract counted, not the ones the auditor finds valid", async () => {
+      expect(await proofIn({})).toEqual({ proves: "winner-is-lowest", among: [low, broken], ...proof });
+    });
+
+    it("leaving out whoever the contract's own event leaves out", async () => {
+      const ids = (list: string[]) => list.map((id) => Buffer.from(fromHex(id)));
+      const value = nativeToScVal(
+        { delisted: ids([removed, gone]), invalid: ids([marked]), winner: ids([low])[0] },
+        { type: { delisted: ["symbol"], invalid: ["symbol"], winner: ["symbol"] } },
+      );
+      const topic = [xdr.ScVal.scvSymbol("rfq_awarded"), nativeToScVal(3n, { type: "u64" })];
+      const event = { topic, value, txHash: "tx", ledgerClosedAt: at.toISOString() } as Awaited<ReturnType<typeof events.firstEvent>>;
+      vi.spyOn(events, "firstEvent").mockResolvedValueOnce(event);
+      const read = await readDecision(testnet, rfq);
+      if (!read) throw new Error("no decision");
+      expect(await proofIn(read)).toEqual({ ...proof, proves: "winner-is-lowest", among: [low, broken], transaction: "tx" });
+    });
+
+    it("saying whether it also covers the maximum price", async () => {
+      expect(await proofIn({}, { hasCeiling: true })).toMatchObject({ proves: "winner-is-lowest-within-maximum" });
+      const nothingFits = await proofIn({ outcome: "void" }, { hasCeiling: true });
+      expect(nothingFits).toEqual({ proves: "none-within-maximum", among: [low, broken], ...proof });
+    });
+
+    it("only when the contract checked one", async () => {
+      expect(await proofIn({ outcome: "void" }, { bids: [quote(marked, { marked: true }), quote(removed, { standing: "removed" })] })).toBeNull();
+      expect(await proofIn({ outcome: "void" }, { bids: [] })).toBeNull();
+      expect(await proofIn({ outcome: "expired" })).toBeNull();
+      expect(await proofIn({ outcome: "cancelled" })).toBeNull();
+    });
   });
 
   it("are signed with their number, so an old signature does not count again", async () => {

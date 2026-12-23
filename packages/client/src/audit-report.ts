@@ -74,10 +74,20 @@ export async function auditFromChain(
   return { rfq, result, payment, names: known, files };
 }
 
+/** The proof the RFQ contract checked before it accepted the decision, or null when that decision needs none. */
+function awardProof({ awardVerifier }: Pick<Network, "awardVerifier">, rfq: RfqView, bids: AuditResult["bids"], decision: Decision) {
+  // Counted by the contract: an invalid quote that nobody marked is among them
+  const among = bids.map(({ supplier }) => supplier).filter((id) => !decision.invalid.includes(id) && !decision.removed.includes(id));
+  const awarded = decision.outcome === "awarded";
+  if (!awarded && (decision.outcome !== "void" || among.length === 0)) return null;
+  const proves = !awarded ? "none-within-maximum" : rfq.hasCeiling ? "winner-is-lowest-within-maximum" : "winner-is-lowest";
+  return { proves, among, verifier: awardVerifier, transaction: decision.transaction };
+}
+
 const digest = async (text: string) => toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(text))));
 
 export async function writeFiles(
-  network: Pick<Network, "passphrase" | "rfqContract">,
+  network: Pick<Network, "passphrase" | "rfqContract" | "awardVerifier">,
   { rfq, result, payment, names }: Omit<FullAudit, "files">,
   decision: Decision,
 ): Promise<AuditFiles> {
@@ -95,6 +105,7 @@ export async function writeFiles(
       drandRound: rfq.drandRound.toString(),
       drandSignature: rfq.drandSignature,
       decision: { outcome: decision.outcome, transaction: decision.transaction, at: decision.at.toISOString() },
+      awardProof: awardProof(network, rfq, result.bids, decision),
       winner: rfq.winner,
       quotes: result.bids.map((bid) => ({
         supplier: bid.supplier,

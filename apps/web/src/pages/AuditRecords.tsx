@@ -69,8 +69,8 @@ export function AuditRecords({ id, files, anchored, keys: { viewKey, identity },
     <section className="section">
       <h3>Report and public record</h3>
       <p>
-        The report has every price and is for the auditor only. The record says who took part, who won and the verdict,
-        without prices or amounts. Only their fingerprints go on Stellar.
+        The report has every price and is for the auditor only. The record says who took part, who won, any award
+        proof the contract checked and the verdict, without prices or amounts. Only their fingerprints go on Stellar.
       </p>
       <dl className="facts">
         <Fact label="Confidential report"><Hash value={files.reportHash} /></Fact>

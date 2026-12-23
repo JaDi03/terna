@@ -10,6 +10,8 @@ export interface Network {
   explorerUrl: string;
   rfqContract: string;
   poolContract: string;
+  /** The contract that checks the award proofs. */
+  awardVerifier: string;
   /** The pool SDK's own description of the deployment. */
   poolDeployment: object;
   usdc: { code: string; issuer: string };
@@ -33,6 +35,7 @@ export const testnet: Network = {
   explorerUrl: "https://stellar.expert/explorer/testnet",
   rfqContract: rfqDeployment.contractId,
   poolContract: rfqDeployment.config.pool,
+  awardVerifier: rfqDeployment.config.award_verifier,
   poolDeployment,
   usdc,
   auditorIdentity: rfqDeployment.config.auditor_identity,
