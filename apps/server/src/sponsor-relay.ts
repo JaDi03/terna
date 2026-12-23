@@ -1,7 +1,7 @@
 import { hkdfSync } from "node:crypto";
 import { Keypair, NotFoundError, Operation, rpc, TransactionBuilder, xdr, type Account, type Transaction } from "@stellar/stellar-sdk";
+import { connect } from "@terna/client";
 import type { Network } from "@terna/client/network";
-import { connect } from "./chain.ts";
 import type { Call, Lane, Relay, RelayResult } from "./relay.ts";
 import type { Sponsor } from "./sponsor.ts";
 

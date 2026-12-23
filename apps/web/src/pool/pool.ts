@@ -1,5 +1,6 @@
 import {
   companyId,
+  liveNode,
   noteCommitment,
   noteInPool,
   notesToJoin,
@@ -123,10 +124,11 @@ export async function openPool(keys: CompanyKeys, network: Network, load: () => 
     await storage.close();
   };
   const connect = async () => {
-    const old = await sdk.bootnodeRequired(network.rpcUrl, storage, { contractConfig: network.poolDeployment });
+    const rpcUrl = await liveNode(network);
+    const old = await sdk.bootnodeRequired(rpcUrl, storage, { contractConfig: network.poolDeployment });
     const client = await sdk.Client.new({
       ...(old && { bootnodeUrl: new URL(BOOTNODE, location.href).href }),
-      rpcUrl: network.rpcUrl,
+      rpcUrl,
       contractConfig: network.poolDeployment,
       circuitLock,
       circuitsBaseUrl,
@@ -136,13 +138,50 @@ export async function openPool(keys: CompanyKeys, network: Network, load: () => 
     const options = { networkPassphrase: network.passphrase, userAddress: keys.account.publicKey() };
     const account = await client.account(options, signerFor(keys));
     const publicKeys = await account.derivePrivacyKeys();
-    return { client, publicKeys, pool: await account.pool({ poolContract: network.poolContract }) };
+    return { rpcUrl, client, publicKeys, pool: await account.pool({ poolContract: network.poolContract }) };
   };
-  const { client, publicKeys, pool } = await connect().catch(async (error: unknown) => {
+  const { publicKeys, ...first } = await connect().catch(async (error: unknown) => {
     // Left open, the database would look in use when the company tries again
     await close().catch(() => undefined);
     throw error;
   });
+
+  let { rpcUrl: node, client, pool } = first;
+
+  let moving: Promise<void> | null = null;
+  const reading = new Set<Promise<void>>();
+  const read = () => {
+    const one = client.sync();
+    reading.add(one);
+    return one.finally(() => reading.delete(one));
+  };
+  /** Leaves a node that went down for one that is up. The pool SDK only takes one. */
+  const move = async (error: unknown) => {
+    if ((await liveNode(network)) === node) throw error;
+    const before = client;
+    try {
+      ({ rpcUrl: node, client, pool } = await connect());
+    } catch (failure) {
+      if (opened !== before) opened?.dispose();
+      opened = before;
+      throw failure;
+    }
+    // The SDK cannot free a client that is still reading
+    void Promise.allSettled(reading).then(() => {
+      before.dispose();
+    });
+    await read();
+  };
+  const sync = async () => {
+    try {
+      await (moving ?? read());
+    } catch (error) {
+      moving ??= move(error).finally(() => {
+        moving = null;
+      });
+      await moving;
+    }
+  };
 
   const noteKey = littleEndian(bytesOf(publicKeys.notePublicKey));
 
@@ -190,28 +229,17 @@ export async function openPool(keys: CompanyKeys, network: Network, load: () => 
     return { proof: proofXdr, extData: extDataXdr };
   };
   const freshNotes = async () => {
-    await client.sync();
+    await sync();
     return pool.notes();
   };
-  /** Whether the pool took the proof that spends `notes` and creates `first`. */
-  const tookOf = (notes: Note[], first: Payment) => {
-    const ids = notes.map((note) => note.id);
-    const created = commitmentOf(first);
-    return async () => {
-      const all = await freshNotes();
-      if (all.some((note) => ids.includes(note.id) && !note.spent)) return false;
-      // Another proof may have spent them. An empty first note is only in the pool's events
-      return all.some(({ id }) => BigInt(id) === created) || noteInPool(network, created);
-    };
-  };
+  /** Whether this company's notes, read from one node, show the one that a proof creates. */
+  const shows = async (created: Payment) => (await freshNotes()).some(({ id }) => BigInt(id) === commitmentOf(created));
   const totalOf = (notes: Note[]) => notes.reduce((sum, note) => sum + note.amount, 0n);
 
   return {
     noteKey,
     noteEncryptionKey: bytesOf(publicKeys.encryptionPublicKey),
-    sync: async () => {
-      await client.sync();
-    },
+    sync,
     prepare: () => client.prepareProvers(),
     proveAward: async (inputs) => {
       const [provingKey, graph, r1cs] = await Promise.all(AWARD_FILES.map(download));
@@ -221,14 +249,15 @@ export async function openPool(keys: CompanyKeys, network: Network, load: () => 
     balance: () => pool.balance(),
     notes: freshNotes,
     proveDeposit: async (amount) => {
-      await client.sync();
+      await sync();
       return prove(network.poolContract, amount, [], own(amount));
     },
     proveSpend: async (recipient, amount, tag) => {
       const notes = notesToSpend(await freshNotes(), amount);
       const change = own(totalOf(notes) - amount);
       const proof = await prove(recipient, -amount, notes, change, tag);
-      return { ...proof, spent: tookOf(notes, change) };
+      // One node may not know yet that the proof went in, and then money would leave twice
+      return { ...proof, spent: async () => (await shows(change)) || noteInPool(network, commitmentOf(change)) };
     },
     wasPaid: async (payment) => isPaid(payment, await freshNotes()),
     provePayment: async (payment, noticeKey) => {
@@ -246,13 +275,13 @@ export async function openPool(keys: CompanyKeys, network: Network, load: () => 
       if (!notes) return null;
       const joined = own(totalOf(notes));
       const proof = await prove(network.poolContract, 0n, notes, joined);
-      return { ...proof, spent: tookOf(notes, joined) };
+      return { ...proof, spent: () => shows(joined) };
     },
     addNote: async (amount, blinding) => {
       const add = () => pool.importNote(amount, bigEndianHex(blinding));
       if (await add()) return true;
       // The payment may be newer than the last look at the pool
-      await client.sync();
+      await sync();
       return add();
     },
     close,

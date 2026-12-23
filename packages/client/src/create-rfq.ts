@@ -4,12 +4,12 @@ import { Client } from "./generated/terna-rfq.ts";
 import { toHex } from "./hex.ts";
 import { companyId, type CompanyKeys } from "./keys.ts";
 import type { Network } from "./network.ts";
+import { askTwo, WitnessError } from "./nodes.ts";
 import { RfqReader } from "./rfq.ts";
 import { connect } from "./rpc-server.ts";
 import { sealRequest, type RequestDocument } from "./request-document.ts";
 import { encryptionKeyOf } from "./sealed-box.ts";
 import type { SupplierContact, TernaServer } from "./server.ts";
-import { askWitness, WitnessError } from "./witness.ts";
 
 /** How far back to look for an RFQ whose confirmation never arrived. */
 const RECENT = 10;
@@ -132,7 +132,7 @@ export class RfqCreator {
     onStage("confirming");
     this.#unconfirmed.set(asked, request.hash);
     const hash = sent.status === "sent" ? sent.hash : null;
-    const outcome = await outcomeOf(this.#rpc, signed, hash, passphrase);
+    const outcome = await outcomeOf(this.#network, signed, hash);
     let id = outcome.status === "confirmed" ? Number(outcome.value) : null;
     if (outcome.status === "expired" || outcome.status === "unknown") id = await this.#look(request.hash, buyer);
     if (id === null && outcome.status === "unknown") throw new CreateError("unconfirmed");
@@ -141,11 +141,11 @@ export class RfqCreator {
     return { id, transaction: outcome.status === "confirmed" ? hash : null };
   }
 
-  /** The buyer chose by name, so a second node has to give each supplier the same one. */
+  /** The buyer chose by name, so two nodes have to give each supplier the same one. */
   async #checkNames(suppliers: SupplierContact[]): Promise<void> {
     const ids = suppliers.map(({ identity }) => identity);
-    const names = await askWitness(this.#reader, (witness) => witness.supplierNames(ids));
-    if (suppliers.some(({ identity, name }) => names.get(identity) !== name)) throw new WitnessError();
+    const given = await askTwo(this.#reader.nodes, (node) => node.supplierNames(ids));
+    if (given.some((names) => suppliers.some(({ identity, name }) => names.get(identity) !== name))) throw new WitnessError();
   }
 
   /** The RFQ of a request sent before, or null when the chain does not have it. */

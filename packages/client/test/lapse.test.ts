@@ -1,6 +1,6 @@
 import { nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
-import { mainnetClient, roundAt } from "tlock-js";
+import { defaultChainInfo, roundAt } from "tlock-js";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { auditFromChain } from "../src/audit-report.ts";
 import { auditorEncryptionSeed } from "../src/auditor-key.ts";
@@ -53,8 +53,8 @@ describe("whether a supplier was approved when time ran out", () => {
   });
 });
 
-// The envelope is sealed with the real drand network; the chain is a stand-in
-describe("auditing an RFQ that ran out of time", () => {
+// The signature comes from the real drand network, from its next server when one does not answer; the chain is a stand-in
+describe("auditing an RFQ that ran out of time", { timeout: 20_000 }, () => {
   const viewKey = `0x${"07".repeat(32)}`;
   let network = testnet;
   let rfq: RfqView;
@@ -73,13 +73,12 @@ describe("auditing an RFQ that ran out of time", () => {
 
   beforeAll(async () => {
     const buyer = crypto.getRandomValues(new Uint8Array(32));
-    const drand = mainnetClient();
-    const round = BigInt(roundAt(closesAt.getTime() + 30_000, await drand.chain().info()));
+    const round = BigInt(roundAt(closesAt.getTime() + 30_000, defaultChainInfo));
     const buyerKey = await encryptionKeyOf(buyer);
     network = { ...testnet, auditorEncryptionKey: await encryptionKeyOf(await auditorEncryptionSeed(viewKey)) };
     const secret = { price: 50_000_000n, noteKey: 1001n, blinding: 2002n, noteEncryptionKey: new Uint8Array(1216).fill(7) };
     const context = bidContext(network.rfqContract, 9, supplier);
-    const envelope = await sealBid(secret, [buyerKey, network.auditorEncryptionKey], context, round, buyer, drand);
+    const envelope = await sealBid(secret, [buyerKey, network.auditorEncryptionKey], context, round, buyer);
     const commitment = `0x${noteCommitment(secret.price, secret.noteKey, secret.blinding).toString(16)}`;
     bids = [{ supplier, commitment, envelope, bond: "Held" }];
     rfq = {

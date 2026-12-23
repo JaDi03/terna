@@ -2,6 +2,7 @@ import { Buffer } from "buffer";
 import { Client, type Bid, type Rfq } from "./generated/terna-rfq.ts";
 import { fromHex, toHex } from "./hex.ts";
 import type { Network } from "./network.ts";
+import { inOrder, nodesOf } from "./nodes.ts";
 import { connect } from "./rpc-server.ts";
 
 /** Where an RFQ stands for a person reading it; the contract status alone does not say if time is up. */
@@ -72,19 +73,23 @@ const AT_ONCE = 10;
 /** Everything anyone can read about Terna's RFQs, with no key and no account. */
 export class RfqReader {
   readonly network: Network;
-  /** The same contract, read from the nodes of other operators. */
-  readonly witnesses: RfqReader[];
+  readonly #nodes: RfqReader[];
   readonly #client: Client;
 
   constructor(network: Network) {
     this.network = network;
-    this.witnesses = network.witnessUrls.map((rpcUrl) => new RfqReader({ ...network, rpcUrl, witnessUrls: [] }));
+    this.#nodes = network.witnessUrls.length > 0 ? nodesOf(network).map((node) => new RfqReader(node)) : [this];
     this.#client = new Client({
       contractId: network.rfqContract,
       networkPassphrase: network.passphrase,
       rpcUrl: network.rpcUrl,
       server: connect(network),
     });
+  }
+
+  /** The same contract as each node alone tells it, for what two of them have to agree on. */
+  get nodes(): RfqReader[] {
+    return inOrder(this.#nodes, ({ network }) => network.rpcUrl);
   }
 
   async rfq(id: number): Promise<RfqView> {

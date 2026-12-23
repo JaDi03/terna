@@ -1,4 +1,4 @@
-import { mainnetClient, roundAt } from "tlock-js";
+import { defaultChainInfo, roundAt } from "tlock-js";
 import { describe, expect, it } from "vitest";
 import { bidContext, fitsNote, openBid, sealBid, type BidSecret } from "../src/bid-envelope.ts";
 import { ceilingCommitment, FIELD, noteCommitment } from "../src/poseidon2.ts";
@@ -34,26 +34,24 @@ describe("commitments", () => {
   });
 });
 
-// These talk to the real drand network
-describe("bid envelope", () => {
+// These talk to the real drand network, and wait for its next server when one does not answer
+describe("bid envelope", { timeout: 20_000 }, () => {
   it("opens for its readers once the round is out, and fits the contract", async () => {
-    const drand = mainnetClient();
     const [buyer, supplier] = [seed(), seed()];
     const readers = await Promise.all([buyer, supplier].map(encryptionKeyOf));
-    const past = BigInt(roundAt(Date.now() - 30_000, await drand.chain().info()));
-    const envelope = await sealBid(bid, readers, context, past, supplier, drand);
+    const past = BigInt(roundAt(Date.now() - 30_000, defaultChainInfo));
+    const envelope = await sealBid(bid, readers, context, past, supplier);
     expect(envelope.length).toBeLessThanOrEqual(MAX_ENVELOPE_BYTES);
-    expect(await openBid(envelope, buyer, context, drand)).toEqual(bid);
-    expect(await openBid(envelope, seed(), context, drand)).toBeNull();
-    await expect(openBid(envelope, buyer, bidContext("CONTRACT", 8, "aa"), drand)).rejects.toThrow();
+    expect(await openBid(envelope, buyer, context)).toEqual(bid);
+    expect(await openBid(envelope, seed(), context)).toBeNull();
+    await expect(openBid(envelope, buyer, bidContext("CONTRACT", 8, "aa"))).rejects.toThrow();
   });
 
   it("stays closed before its round", async () => {
-    const drand = mainnetClient();
     const own = seed();
-    const future = BigInt(roundAt(Date.now() + 3_600_000, await drand.chain().info()));
-    const envelope = await sealBid(bid, [await encryptionKeyOf(own)], context, future, own, drand);
-    await expect(openBid(envelope, own, context, drand)).rejects.toThrow("too early");
+    const future = BigInt(roundAt(Date.now() + 3_600_000, defaultChainInfo));
+    const envelope = await sealBid(bid, [await encryptionKeyOf(own)], context, future, own);
+    await expect(openBid(envelope, own, context)).rejects.toThrow("too early");
   });
 
   it("is not sent if its own supplier cannot open it", async () => {

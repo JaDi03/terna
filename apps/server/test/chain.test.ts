@@ -1,7 +1,8 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { connect, within } from "../src/chain.ts";
+import { connect } from "@terna/client";
+import { within } from "../src/chain.ts";
 
 let silent: Server;
 beforeAll(async () => {

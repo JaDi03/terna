@@ -1,6 +1,7 @@
 import { Address, Asset, Keypair, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import type { CallResult, CallStage, ContractCaller } from "./contract-call.ts";
 import type { Network } from "./network.ts";
+import { askTwo, nodesOf } from "./nodes.ts";
 import { connect } from "./rpc-server.ts";
 
 /** Arguments of the pool's `transact`, as base64 XDR. */
@@ -105,8 +106,17 @@ const COMMITMENT_EVENT = "new_commitment_event";
 /** The RPC drops its oldest ledgers while it is being read. */
 const OLDEST_MARGIN = 10;
 
-/** Whether the pool created the note `commitment` within what the RPC remembers, about 7 days. */
-export async function noteInPool(network: Pick<Network, "rpcUrl" | "poolContract">, commitment: bigint): Promise<boolean> {
+/**
+ * Whether the pool created the note `commitment` within what the RPC remembers, about 7 days. Two nodes have
+ * to say the same: on a wrong answer, money would move twice or not at all.
+ */
+export async function noteInPool(network: Pick<Network, "rpcUrl" | "witnessUrls" | "poolContract">, commitment: bigint): Promise<boolean> {
+  const [one, two] = await askTwo(nodesOf(network), (node) => noteInNode(node, commitment));
+  if (one !== two) throw new PoolError("unconfirmed");
+  return one;
+}
+
+async function noteInNode(network: Pick<Network, "rpcUrl" | "poolContract">, commitment: bigint): Promise<boolean> {
   const server = connect(network);
   const topics = [[xdr.ScVal.scvSymbol(COMMITMENT_EVENT), nativeToScVal(commitment, { type: "u256" })].map((topic) => topic.toXdr("base64"))];
   const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [network.poolContract], topics }];
