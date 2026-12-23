@@ -1,0 +1,90 @@
+# How Terna works
+
+The short version is in the [README](../README.md). This page has the detail, and where each part is in the code.
+
+## What each person does
+
+- **Anyone** sees the RFQs on the Testnet contract, and what the public can know of each one. A signed-in company sees
+  first those it created or is invited to.
+- **A company** signs in with a passkey, moves USDC to a private balance and withdraws it to any Stellar account that
+  accepts USDC.
+- **A buyer** creates RFQs. After the deadline it opens the quotes, awards the RFQ with a zero-knowledge proof and pays
+  the winner in private.
+- **A supplier** sends a sealed quote with a security deposit, and takes the deposit back once the RFQ is decided.
+- **The auditor** opens the quotes of a closed RFQ and its document with its own key, reads the real payment from the pool, sees the
+  verdict and rules on each quote marked invalid. Once the verdict is final it downloads a confidential report with every
+  price and a public record without prices or amounts, and signs the hashes of both, which the contract stores. When the
+  decision needed an award proof, both files say what it proves, among which quotes, and the contract and transaction that checked it. The page
+  also compares the prices of the latest RFQs and points out patterns that can mean collusion.
+
+The price a supplier asks for is its **quote**. The code and the contract call it a `bid`, and the security
+deposit a `bond`.
+
+## The server
+
+The server (`apps/server`) opens the accounts and pays the network fees, so a company needs no wallet and no XLM. It
+closes each RFQ after its deadline, expires it when the buyer decides nothing in 7 days, so deposits can go
+back, and keeps the contract's events, which the public RPC forgets after about 7 days. It never receives a company's
+keys, a price or a readable request.
+
+## Why two nodes
+
+Before a price is sealed, a quote is marked invalid, the winner is paid or the auditor signs, the browser reads the RFQ from two Stellar
+nodes of different operators and stops if they do not agree, so no single node can get a price early, make a good
+quote look invalid or change who gets paid. The nodes are in `packages/client/src/network.ts`. Each one sees the address of whoever asks and which
+RFQ it asks for.
+
+## The contract
+
+`contracts/terna-rfq` is a Soroban contract that runs one purchase from request to payment:
+
+1. The buyer invites suppliers from the contract's list and can seal a maximum price.
+2. Until the close time, each supplier posts a sealed envelope, a commitment that hides its price,
+   and a fixed security deposit paid from the private pool.
+3. After the close time, anyone can submit the drand quicknet signature that opens the envelopes.
+   The contract checks it on chain.
+4. The buyer marks the envelopes that do not open and awards with a zero-knowledge proof that the
+   winner holds the lowest of the other quotes within the maximum price. Without a valid proof the
+   contract refuses the award.
+5. The buyer pays inside the pool. The contract lets the payment through only if it is the exact
+   amount the winner offered, to the winner.
+6. Valid deposits go back to their supplier. The deposit of an envelope marked invalid waits for the
+   auditor's signed ruling: the buyer gets it if the mark was right, the supplier if it was false or
+   if there is no ruling 14 days after the close time.
+
+No price is ever public. The contract cannot tell whether an envelope marked invalid really was; the
+auditor opens the same envelopes. The quote of a supplier the operator removes from the list before the
+award does not count either, and the award event names that supplier. A false mark never costs the supplier its deposit, but the award made
+with it stands, and the auditor reports it.
+
+Step 5 is one check, in `contracts/committed-payment/src/lib.rs`:
+
+```rust
+if proof.output_commitment0 != *c_pay {
+    return Err(PaymentError::WrongNote);
+}
+```
+
+A supplier's commitment, `c_pay`, is the fingerprint of the pool note that would pay its quote: its
+price, to its key. The pool proves that the payment creates the note it declares, so comparing the
+two fingerprints is enough to know the amount and the recipient are right without seeing either.
+
+## The award proof
+
+`circuits/terna-award/award.circom` proves that an award is right without showing any price: every
+valid quote matches its commitment, every valid quote is inside the pool's limits, and the winner's price
+is the lowest and within the buyer's maximum. It can also prove that no quote fits. It handles up to
+10 quotes and uses the same hash as the pool, so a quote's commitment is also the note that pays it.
+
+## Who signs as the auditor
+
+An independent auditor, a person or an organization, with its own key, and never Terna. The auditor loads one
+file on the Auditor page, `auditor.json`, with the view key that reads quotes and payments and the key that
+signs. Both stay in that page: the browser reads the RFQ from the chain again, signs only if the answer is
+still the one on screen, and sends Terna's server the signature, which pays the network fee
+(`packages/client/src/audit-signer.ts`). The server checks the signature and never receives a key. With the
+view key alone the page reads everything and signs nothing.
+
+The auditor also confirms whose a security deposit is when it reached the contract without its quote, so that
+its supplier can take it back. The contract fixes the auditor's public key when it is deployed. It cannot tell
+who holds the private one: keeping it away from Terna is up to whoever deploys.
