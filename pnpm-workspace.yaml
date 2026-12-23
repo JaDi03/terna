@@ -2,3 +2,13 @@ packages:
   - "apps/*"
   - "packages/*"
   - "circuits/*"
+overrides:
+  # one Vite for the app and the tests
+  vite: 8.4.4
+  # the Stellar SDK pins an older version with a known vulnerability
+  axios: 1.22.0
+# drand-client imports this version without declaring it
+packageExtensions:
+  drand-client:
+    dependencies:
+      "@noble/hashes": ^1.4.0
