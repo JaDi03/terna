@@ -3,6 +3,7 @@ import { useCallback, useState, type ReactNode, type SyntheticEvent } from "reac
 import { reader, server } from "../chain.ts";
 import { createPasskey, PasskeyError, signIn, type PasskeyProblem } from "../session/passkey.ts";
 import { useSession } from "../session/session.ts";
+import { CompanyName, NAME_PROBLEM } from "./CompanyName.tsx";
 import { CopyButton } from "../ui/CopyButton.tsx";
 import { Fact } from "../ui/Fact.tsx";
 import { explain } from "../ui/problems.ts";
@@ -42,11 +43,11 @@ function Enter() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<PasskeyProblem | null>(null);
 
-  const enter = async (getSecret: () => Promise<Uint8Array<ArrayBuffer>>) => {
+  const enter = async (getSecret: () => Promise<Uint8Array<ArrayBuffer>>, name?: string) => {
     setBusy(true);
     setProblem(null);
     try {
-      await start(await getSecret());
+      await start(await getSecret(), name);
     } catch (error) {
       setProblem(error instanceof PasskeyError ? error.problem : "failed");
       setBusy(false);
@@ -63,17 +64,20 @@ function Enter() {
         <button type="button" className="button button--primary" disabled={busy} onClick={() => void enter(() => signIn())}>
           Sign in
         </button>
-        <button type="button" className="button" disabled={busy} onClick={() => void enter(createPasskey)}>
-          Create a passkey
-        </button>
       </div>
       <p className="problem" role="alert">
         {problem && PROBLEMS[problem]}
       </p>
-      <p className="lead">
-        First time here? Create one. Your company's account lives in that passkey: use the same one every time, and do
-        not delete it.
-      </p>
+      <div className="form">
+        <h2>First time here?</h2>
+        <CompanyName
+          action="Create a passkey"
+          note="It names your passkey, this page and your recovery file. It stays on this device unless you apply as a supplier."
+          busy={busy}
+          onName={(name) => void enter(() => createPasskey(name), name)}
+        />
+        <p>Your company's account lives in that passkey: use the same one every time, and do not delete it.</p>
+      </div>
       <div className="form">
         <h2>Lost your passkey?</h2>
         <p>Open the same account with the recovery key you saved. Only use it on this website or on a copy of Terna you run.</p>
@@ -90,11 +94,11 @@ function Enter() {
 }
 
 function Details({ keys }: { keys: CompanyKeys }) {
-  const { end } = useSession();
+  const { name, rename, end } = useSession();
   const id = companyId(keys);
   return (
     <section className="page">
-      <h1>Your company</h1>
+      <h1>{name ?? "Your company"}</h1>
       <p className="lead">Sign in with the same passkey and you will always find this same company.</p>
       <dl className="facts facts--long">
         <Fact label="Company ID">
@@ -103,7 +107,17 @@ function Details({ keys }: { keys: CompanyKeys }) {
           <CopyButton text={id} label="Copy ID" otherwise="Select it and copy it by hand." />
         </Fact>
       </dl>
-      <Supply keys={keys} />
+      {name === null && (
+        <div className="form">
+          <h2>Name your company</h2>
+          <CompanyName
+            action="Save name"
+            note="It names this page and your recovery file. It stays on this device unless you apply as a supplier."
+            onName={rename}
+          />
+        </div>
+      )}
+      <Supply key={name} keys={keys} />
       <button type="button" className="button" onClick={end}>
         Sign out
       </button>
@@ -124,6 +138,7 @@ function Roles({ supplier }: { supplier: ReactNode }) {
 }
 
 function Supply({ keys }: { keys: CompanyKeys }) {
+  const { name: ownName } = useSession();
   const id = companyId(keys);
   const load = useCallback(async () => {
     const [approved, contacts, approvedName] = await Promise.all([
@@ -144,7 +159,7 @@ function Supply({ keys }: { keys: CompanyKeys }) {
     const value = new FormData(event.currentTarget).get("name");
     const name = typeof value === "string" ? value.trim() : "";
     if (!isCompanyName(name)) {
-      setProblem("Write your company's name with letters, numbers and spaces, up to 64 characters.");
+      setProblem(NAME_PROBLEM);
       return;
     }
     setBusy(true);
@@ -197,7 +212,7 @@ function Supply({ keys }: { keys: CompanyKeys }) {
         <fieldset disabled={busy}>
           <label>
             Company name
-            <input name="name" required maxLength={64} autoComplete="organization" defaultValue={approvedName ?? ""} />
+            <input name="name" required maxLength={64} autoComplete="organization" defaultValue={approvedName ?? ownName ?? ""} />
             <small>Buyers see it, and it will be public once you are approved.</small>
           </label>
           <button type="submit" className="button">

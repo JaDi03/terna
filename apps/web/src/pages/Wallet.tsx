@@ -32,7 +32,7 @@ const STAGES: Record<DepositStage, string> = {
 const FAUCET = "https://faucet.circle.com";
 
 export function Wallet() {
-  const { session, recoveryKey } = useSession();
+  const { session, name, recoveryKey } = useSession();
   if (!session || !recoveryKey) {
     return (
       <section className="page">
@@ -44,10 +44,10 @@ export function Wallet() {
       </section>
     );
   }
-  return <Funds keys={session} recoveryKey={recoveryKey} />;
+  return <Funds keys={session} name={name} recoveryKey={recoveryKey} />;
 }
 
-function Funds({ keys, recoveryKey }: { keys: CompanyKeys; recoveryKey: string }) {
+function Funds({ keys, name, recoveryKey }: { keys: CompanyKeys; name: string | null; recoveryKey: string }) {
   const company = companyId(keys);
   const [saved, setSaved] = useState(() => hasSavedRecovery(company));
   const { pool, refresh } = usePool();
@@ -69,7 +69,7 @@ function Funds({ keys, recoveryKey }: { keys: CompanyKeys; recoveryKey: string }
           </button>
         </div>
       )}
-      {!saved && <SaveRecoveryKey company={company} recoveryKey={recoveryKey} onSaved={() => { setSaved(true); }} />}
+      {!saved && <SaveRecoveryKey company={company} name={name} recoveryKey={recoveryKey} onSaved={() => { setSaved(true); }} />}
       {saved && available.state === "ready" && available.value === null && (
         <Activate keys={keys} onDone={reload} />
       )}
@@ -120,7 +120,7 @@ function Funds({ keys, recoveryKey }: { keys: CompanyKeys; recoveryKey: string }
           }}
         />
       )}
-      {saved && <RecoveryKeyAgain company={company} recoveryKey={recoveryKey} />}
+      {saved && <RecoveryKeyAgain company={company} name={name} recoveryKey={recoveryKey} />}
     </section>
   );
 }

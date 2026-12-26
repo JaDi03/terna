@@ -28,13 +28,13 @@ type Bytes = Uint8Array<ArrayBuffer>;
 export const bidContext = (contract: string, rfq: number, supplier: string): string =>
   `terna/bid/v1|${contract}|${String(rfq)}|${supplier}`;
 
-const toBytes = (value: bigint, length: number): Bytes => {
+export const toBytes = (value: bigint, length: number): Bytes => {
   const bytes = new Uint8Array(length);
   for (let i = length - 1; i >= 0; i--, value >>= 8n) bytes[i] = Number(value & 0xffn);
   if (value !== 0n) throw new Error("the number does not fit");
   return bytes;
 };
-const toNumber = (bytes: Bytes): bigint => bytes.reduce((total, byte) => (total << 8n) | BigInt(byte), 0n);
+export const toNumber = (bytes: Bytes): bigint => bytes.reduce((total, byte) => (total << 8n) | BigInt(byte), 0n);
 
 function encode({ price, noteKey, blinding, noteEncryptionKey }: BidSecret): Bytes {
   const bytes = new Uint8Array(FIXED + noteEncryptionKey.length);
@@ -53,6 +53,19 @@ function decode(bytes: Bytes): BidSecret {
     blinding: toNumber(bytes.slice(PRICE + ELEMENT, FIXED)),
     noteEncryptionKey: bytes.slice(FIXED),
   };
+}
+
+/** Locks `inner` until drand publishes `round`. */
+export async function lockUntil(round: bigint, inner: Bytes): Promise<Bytes> {
+  const armored = await timelockEncrypt(Number(round), Buffer.from(inner), quicknet);
+  const body = armored.replace(AGE_HEADER, "").replace(AGE_FOOTER, "").replace(/\s/g, "");
+  return Uint8Array.from(Buffer.from(body, "base64"));
+}
+
+/** What `lockUntil` locked. Throws before its round, or if it is damaged. */
+export async function unlock(envelope: Bytes, drand: ChainClient): Promise<Bytes> {
+  const lines = Buffer.from(envelope).toString("base64").match(AGE_LINE) ?? [];
+  return Uint8Array.from(await timelockDecrypt([AGE_HEADER, ...lines, AGE_FOOTER, ""].join("\n"), drand));
 }
 
 /** Whether an opened bid is the one its supplier committed to on chain. */
@@ -76,9 +89,7 @@ export async function sealBid(
   if (!opened || !fitsNote(decode(opened), noteCommitment(bid.price, bid.noteKey, bid.blinding))) {
     throw new Error("the envelope does not open to this bid");
   }
-  const armored = await timelockEncrypt(Number(round), Buffer.from(inner), quicknet);
-  const body = armored.replace(AGE_HEADER, "").replace(AGE_FOOTER, "").replace(/\s/g, "");
-  return Uint8Array.from(Buffer.from(body, "base64"));
+  return lockUntil(round, inner);
 }
 
 /** Opens envelopes of one round with a signature already at hand, without asking drand. */
@@ -98,8 +109,6 @@ export async function openBid(
   drand: ChainClient = quicknet,
   required: string[] = [],
 ): Promise<BidSecret | null> {
-  const lines = Buffer.from(envelope).toString("base64").match(AGE_LINE) ?? [];
-  const inner = await timelockDecrypt([AGE_HEADER, ...lines, AGE_FOOTER, ""].join("\n"), drand);
-  const opened = await open(Uint8Array.from(inner), seed, context, required);
+  const opened = await open(await unlock(envelope, drand), seed, context, required);
   return opened && decode(opened);
 }

@@ -11,6 +11,6 @@ export const bidder = new BidSubmitter(network, server, caller, reader);
 export const awarder = new Awarder(network, reader, caller);
 export const withdrawer = new Withdrawer(network, server, caller);
 export const withdrawals = new Withdrawals();
-export const settler = new Settler(network, reader, caller);
+export const settler = new Settler(network, reader, caller, server);
 export const transactionUrl = (hash: string): string => `${network.explorerUrl}/tx/${hash}`;
 export const contractUrl = `${network.explorerUrl}/contract/${network.rfqContract}`;

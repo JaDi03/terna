@@ -7,6 +7,7 @@ import { Fact } from "../ui/Fact.tsx";
 import { explain } from "../ui/problems.ts";
 import { ShortBalance } from "../ui/ShortBalance.tsx";
 import { Stages } from "../ui/Stages.tsx";
+import { useDraft } from "../ui/useDraft.ts";
 
 const STAGES: Record<BidStage, string> = {
   sealing: "Sealing your price until the deadline",
@@ -33,11 +34,14 @@ export function BidForm({ keys, rfq, bidders, readable, onBid }: Props) {
   const [transaction, setTransaction] = useState<string | null>(null);
 
   const supplier = companyId(keys);
+  const { draft, save, drop } = useDraft(`${supplier}/quote/${String(rfq.id)}`);
   const deposit = formatUsdc(rfq.bond);
   if (!rfq.invited.includes(supplier)) return null;
   // Once the bids are open, the result takes the place of this
   if (rfq.drandSignature && !stage && !problem) return null;
   if (transaction !== null || bidders.includes(supplier)) {
+    // Cancelled before the deadline: what is left to do is taking the deposit back
+    if (rfq.phase !== "open" && rfq.phase !== "opening") return null;
     return (
       <div className="notice">
         <p>
@@ -96,6 +100,7 @@ export function BidForm({ keys, rfq, bidders, readable, onBid }: Props) {
     setStage("sealing");
     try {
       setTransaction((await bidder.submit(keys, pool.wallet, rfq, price, setStage)) ?? "");
+      drop();
       onBid();
       // The bid is in whatever happens here; the wallet can read it again
       await refresh().catch(() => undefined);
@@ -118,14 +123,24 @@ export function BidForm({ keys, rfq, bidders, readable, onBid }: Props) {
           Your private balance is not open. <Link to="/wallet">See why</Link>
         </p>
       );
+  } else if (!draft) {
+    step = null;
   } else if (price === null) {
     step = (
-      <form onSubmit={review}>
+      <form
+        onSubmit={review}
+        onChange={(event) => {
+          save(event.currentTarget);
+        }}
+      >
         <fieldset>
           <label>
             Price you charge for the whole order, in USDC
-            <input name="price" required inputMode="decimal" autoComplete="off" />
-            <small>The buyer pays you this if you win. The lowest price wins. Nobody can read it before the deadline.</small>
+            <input name="price" required inputMode="decimal" autoComplete="off" defaultValue={draft.price?.[0]} />
+            <small>
+              The buyer pays you this if you win. The lowest price wins. Nobody can read it before the deadline.
+              {rfq.hasCeiling && " This buyer set a maximum budget, sealed like your price: a quote above it cannot win."}
+            </small>
           </label>
           <dl className="facts">
             <Fact label="Security deposit, set by the buyer">

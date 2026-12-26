@@ -2,7 +2,7 @@ import { PluginExecutionError, type ChannelsClient } from "@openzeppelin/relayer
 import { Address, buildAuthorizationEntryPreimage, hash, inspectAuthEntry, Keypair, scValToNative, StrKey, xdr } from "@stellar/stellar-sdk";
 
 /** RFQ calls the app makes today; the list grows with its screens. */
-const RFQ_CALLS = new Set(["create_rfq", "submit_bid", "award", "declare_void", "pay", "refund_bond", "claim_slashed", "return_stray"]);
+const RFQ_CALLS = new Set(["create_rfq", "submit_bid", "award", "declare_void", "cancel", "pay", "refund_bond", "claim_slashed", "return_stray"]);
 
 export interface Contracts {
   rfq: string;

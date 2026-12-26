@@ -46,6 +46,8 @@ const BID: Record<BidProblem, string> = {
 const AWARD: Record<AwardProblem, string> = {
   "already-decided": "This RFQ was already decided. The page shows the result.",
   "bids-changed": "The list of approved suppliers changed, and with it the winner. Check the quotes again.",
+  "too-late-to-cancel":
+    "The deadline is less than a minute away or has passed. Cancelling now could count as done after seeing the prices, so nothing was sent. Reload the page to see where the RFQ stands.",
   "window-over": "The 7 days to award this RFQ are over. It ends without a winner.",
   refused: "The contract did not accept the award. Nothing changed. Try again.",
   unconfirmed: "Stellar has not confirmed it yet. Reload this page in two minutes to see if it went through.",

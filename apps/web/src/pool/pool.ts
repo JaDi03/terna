@@ -6,6 +6,7 @@ import {
   notesToJoin,
   notesToPay,
   notesToSpend,
+  notesToTidy,
   PoolError,
   randomElement,
   type AwardProver,
@@ -98,6 +99,11 @@ export interface OpenPool extends PoolWallet {
   close(): Promise<void>;
 }
 
+/** A page just reloaded, or a company that just signed out, takes a moment to let go of the database. */
+const BUSY_WAIT_MS = 500;
+/** Few: the SDK already waits about two seconds in each. */
+const BUSY_TRIES = 2;
+
 const loadSdk = async () => (await import(/* @vite-ignore */ new URL(`${BASE}js/index.js`, location.href).href)) as Sdk;
 
 export async function openPool(keys: CompanyKeys, network: Network, load: () => Promise<Sdk> = loadSdk): Promise<OpenPool> {
@@ -112,16 +118,29 @@ export async function openPool(keys: CompanyKeys, network: Network, load: () => 
 
   const directory = DIRECTORY + companyId(keys).slice(0, DIRECTORY_ID);
   const store = (createNew: boolean) => sdk.Storage.open({ keyProvider: () => keys.storageKey, createNew, directory });
-  const storage = await store(false)
-    .catch(() => store(true))
-    .catch((error: unknown) => {
-      if (error instanceof Error && error.message.startsWith("Another tab")) throw new PoolError("in-use");
-      throw error;
-    });
+  const isBusy = (error: unknown) => error instanceof Error && error.message.startsWith("Another tab");
+  const openStorage = async (triesLeft: number): Promise<SdkStorage> => {
+    try {
+      return await store(false).catch((error: unknown) => {
+        if (isBusy(error)) throw error;
+        return store(true);
+      });
+    } catch (error) {
+      if (!isBusy(error)) throw error;
+      if (triesLeft === 0) throw new PoolError("in-use");
+      await new Promise((resolve) => setTimeout(resolve, BUSY_WAIT_MS));
+      return openStorage(triesLeft - 1);
+    }
+  };
+  const storage = await openStorage(BUSY_TRIES);
   let opened: SdkClient | undefined;
   const close = async () => {
-    opened?.dispose();
-    await storage.close();
+    try {
+      opened?.dispose();
+    } finally {
+      // The SDK cannot free a client that is still reading; the database has to be free all the same
+      await storage.close();
+    }
   };
   const connect = async () => {
     const rpcUrl = await liveNode(network);
@@ -235,10 +254,17 @@ export async function openPool(keys: CompanyKeys, network: Network, load: () => 
   /** Whether this company's notes, read from one node, show the one that a proof creates. */
   const shows = async (created: Payment) => (await freshNotes()).some(({ id }) => BigInt(id) === commitmentOf(created));
   const totalOf = (notes: Note[]) => notes.reduce((sum, note) => sum + note.amount, 0n);
+  let last: Promise<unknown> = Promise.resolve();
 
   return {
     noteKey,
     noteEncryptionKey: bytesOf(publicKeys.encryptionPublicKey),
+    alone: (move) => {
+      // The next one waits for this one to end, well or badly
+      const next = last.then(move);
+      last = next.catch(() => undefined);
+      return next;
+    },
     sync,
     prepare: () => client.prepareProvers(),
     proveAward: async (inputs) => {
@@ -271,11 +297,12 @@ export async function openPool(keys: CompanyKeys, network: Network, load: () => 
       return prove(network.poolContract, 0n, notes, payment, change, noticeKey);
     },
     proveJoin: async (amount) => {
-      const notes = notesToJoin(await freshNotes(), amount);
+      const all = await freshNotes();
+      const notes = amount === undefined ? notesToTidy(all, network.minAmount) : notesToJoin(all, amount);
       if (!notes) return null;
       const joined = own(totalOf(notes));
       const proof = await prove(network.poolContract, 0n, notes, joined);
-      return { ...proof, spent: () => shows(joined) };
+      return { ...proof, notes: notes.map((note) => note.id), spent: () => shows(joined) };
     },
     addNote: async (amount, blinding) => {
       const add = () => pool.importNote(amount, bigEndianHex(blinding));

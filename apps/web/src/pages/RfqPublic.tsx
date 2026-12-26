@@ -2,9 +2,11 @@ import { companyId, formatUsdc, openRequest, type RequestDocument, type RfqView 
 import { useCallback, useEffect, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { reader, server } from "../chain.ts";
+import { useAuditor } from "../session/auditor.ts";
 import { useSession } from "../session/session.ts";
 import { Fact } from "../ui/Fact.tsx";
 import { Hash } from "../ui/Hash.tsx";
+import { namesOf } from "../ui/names.ts";
 import { PHASES } from "../ui/phase.ts";
 import { RequestDetails } from "../ui/RequestDetails.tsx";
 import { Sealed } from "../ui/Sealed.tsx";
@@ -90,9 +92,12 @@ function Contents({ rfq, children }: { rfq: RfqView; children: (read: boolean) =
 
 function Detail({ id }: { id: number }) {
   const { session } = useSession();
+  const { keys: auditor } = useAuditor();
   const load = useCallback(async () => {
     const [rfq, bids] = await Promise.all([reader.rfq(id), reader.bids(id)]);
-    return { rfq, bids };
+    // Without the names the companies' IDs are shown
+    const names = await reader.supplierNames(rfq.invited).catch(() => new Map<string, string>());
+    return { rfq, bids, name: namesOf(names) };
   }, [id]);
   const [detail, reload] = useLoad(load);
 
@@ -140,7 +145,7 @@ function Detail({ id }: { id: number }) {
     );
   }
 
-  const { rfq, bids } = detail.value;
+  const { rfq, bids, name } = detail.value;
   const { label, meaning } = PHASES[rfq.phase];
   return (
     <section className="page">
@@ -148,13 +153,26 @@ function Detail({ id }: { id: number }) {
       <p className="lead">
         <span className={`phase phase--${rfq.phase}`}>{label}</span> {meaning}
       </p>
+      {auditor && (
+        <p>
+          <Link to={`/auditor?rfq=${String(id)}`}>Open it in your audit</Link>
+        </p>
+      )}
       <dl className="facts">
         <Fact label="Quote deadline">
           <time dateTime={rfq.closesAt.toISOString()}>{rfq.closesAt.toLocaleString("en-US")}</time>
         </Fact>
         <Fact label="Security deposit">{formatUsdc(rfq.bond)} USDC</Fact>
         <Fact label="Maximum budget">{rfq.hasCeiling ? <Sealed label="Sealed" /> : "Not set"}</Fact>
-        <Fact label="Winner">{rfq.winner ? <Hash value={rfq.winner} /> : "Not awarded"}</Fact>
+        <Fact label="Winner">
+          {rfq.winner ? (
+            <>
+              {name(rfq.winner)} <Hash value={rfq.winner} />
+            </>
+          ) : (
+            "Not awarded"
+          )}
+        </Fact>
         <Fact label="Amount paid">{rfq.phase === "paid" ? <Sealed label="Paid, amount sealed" /> : "Not paid"}</Fact>
         <Fact label="RFQ document hash">
           <Hash value={rfq.requestHash} />
@@ -186,7 +204,7 @@ function Detail({ id }: { id: number }) {
           {bids.map((bid) => (
             <li key={bid.supplier} className="row row--bid">
               <span>
-                Supplier <Hash value={bid.supplier} />
+                {name(bid.supplier)} <Hash value={bid.supplier} />
               </span>
               <span>
                 Commitment <Hash value={bid.commitment} />

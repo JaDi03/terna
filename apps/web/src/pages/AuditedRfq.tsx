@@ -94,7 +94,7 @@ export function AuditedRfq({ id, keys }: Props) {
       </>
     );
   }
-  const { rfq, result, payment, files, anchored, name } = audit.value;
+  const { rfq, result, payment, ceiling, files, anchored, name } = audit.value;
   const { label, meaning } = VERDICTS[result.verdict];
   const waiting = result.bids.filter(({ bond }) => bond === "Invalid");
   return (
@@ -111,6 +111,17 @@ export function AuditedRfq({ id, keys }: Props) {
       )}
       <Requested hash={rfq.requestHash} viewKey={viewKey} />
       <h3>Quotes</h3>
+      {rfq.hasCeiling && rfq.drandSignature && (
+        <p>
+          {ceiling ? (
+            <>
+              The buyer's maximum budget: <span className="data">{formatUsdc(ceiling.amount)} USDC</span>
+            </>
+          ) : (
+            "The buyer's maximum budget does not open."
+          )}
+        </p>
+      )}
       {result.bids.length === 0 ? (
         <p>{rfq.drandSignature ? "No quotes were submitted." : "The quotes are still sealed."}</p>
       ) : (
@@ -121,7 +132,7 @@ export function AuditedRfq({ id, keys }: Props) {
                 {name(bid.supplier)} <Hash value={bid.supplier} />
               </span>
               <span className="data">{bid.secret ? `${formatUsdc(bid.secret.price)} USDC` : "Does not open"}</span>
-              <span>{standing(bid, rfq)}</span>
+              <span>{standing(bid, rfq, ceiling?.amount)}</span>
             </li>
           ))}
         </ul>
@@ -205,10 +216,11 @@ function Payment({ rfq, payment, winner }: { rfq: RfqView; payment: PoolPayment 
   );
 }
 
-function standing({ supplier, standing, marked }: AuditedBid, rfq: RfqView): string {
+function standing({ supplier, standing, marked, secret }: AuditedBid, rfq: RfqView, maximum?: bigint): string {
   const own = standing === "invalid" ? "Invalid" : standing === "removed" ? "Valid, supplier removed" : "Valid";
   if (rfq.winner === supplier) return `${own}, winner`;
-  return marked ? `${own}, marked invalid` : own;
+  if (marked) return `${own}, marked invalid`;
+  return maximum !== undefined && secret && secret.price > maximum ? `${own}, over the maximum` : own;
 }
 
 interface RuleProps {

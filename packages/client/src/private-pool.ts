@@ -1,8 +1,10 @@
 import { Address, Asset, Keypair, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import type { CallResult, CallStage, ContractCaller } from "./contract-call.ts";
+import type { CompanyKeys } from "./keys.ts";
 import type { Network } from "./network.ts";
 import { askTwo, nodesOf } from "./nodes.ts";
 import { connect } from "./rpc-server.ts";
+import type { TernaServer } from "./server.ts";
 
 /** Arguments of the pool's `transact`, as base64 XDR. */
 export interface PoolProof {
@@ -13,6 +15,11 @@ export interface PoolProof {
 /** `spent` tells later whether the pool took this very proof, and not another one that spends the same notes. */
 export interface SpendingProof extends PoolProof {
   spent: () => Promise<boolean>;
+}
+
+export interface JoinProof extends SpendingProof {
+  /** The notes it turns into one. */
+  notes: string[];
 }
 
 export type PoolProblem = "in-use" | "not-enough" | "too-many-notes" | "maybe-paid" | "refused" | "unconfirmed";
@@ -61,26 +68,38 @@ function reaching(notes: Note[], amount: bigint): Note[] {
   return picked;
 }
 
-/** The notes one proof spends to cover `amount`: the smallest that is enough, or the two largest. */
+/**
+ * The notes one proof spends to cover `amount`: the smallest that is enough, with the largest other one so
+ * that fewer are left, or the two largest.
+ */
 export function notesToSpend(notes: Note[], amount: bigint): Note[] {
   const single = largestFirst(notes).findLast((note) => note.amount >= amount);
-  if (single) return [single];
+  if (single) return [single, ...largestFirst(notes).filter((note) => note !== single)].slice(0, MAX_NOTES);
   const picked = reaching(notes, amount);
   if (picked.length > MAX_NOTES) throw new PoolError("too-many-notes");
   return picked;
 }
 
+const firstOf = (picked: Note[]) => (picked.length > MAX_NOTES ? picked.slice(0, MAX_NOTES) : null);
+
 /** Two notes to turn into one so that `amount` ends up within one proof, or null when it already is. */
-export function notesToJoin(notes: Note[], amount: bigint): Note[] | null {
-  const picked = reaching(notes, amount);
-  return picked.length > MAX_NOTES ? picked.slice(0, MAX_NOTES) : null;
-}
+export const notesToJoin = (notes: Note[], amount: bigint): Note[] | null => firstOf(reaching(notes, amount));
+
+/**
+ * Two notes to turn into one while the balance takes more than one proof, or null. Those below `smallest` stay
+ * as they are: anyone who was paid by a company can send it many, and each join uses up its daily limits.
+ */
+export const notesToTidy = (notes: Note[], smallest: bigint): Note[] | null =>
+  firstOf(largestFirst(notes).filter(({ amount }) => amount >= smallest));
 
 /** A company's private balance. Its keys and proofs stay on the device. */
 export interface PoolWallet {
   noteKey: bigint;
   noteEncryptionKey: Uint8Array<ArrayBuffer>;
   balance(): Promise<bigint>;
+  /** Runs one movement of this balance at a time: two at once could spend the same notes. */
+  alone<T>(move: () => Promise<T>): Promise<T>;
+  /** Adds `amount` as a new note. It spends none: the account that deposits is public, and a spent note would tie it to others. */
   proveDeposit(amount: bigint): Promise<PoolProof>;
   /**
    * Takes `amount` out of the private balance, to `recipient` and nobody else. With `tag`, that note is the
@@ -96,8 +115,8 @@ export interface PoolWallet {
   provePayment(payment: Payment, noticeKey: Uint8Array): Promise<PoolProof | null>;
   /** Whether this company already paid `payment`, whoever sent the transaction. */
   wasPaid(payment: Payment): Promise<boolean>;
-  /** Turns two notes into one when `amount` needs more notes than a proof takes, or null. */
-  proveJoin(amount: bigint): Promise<SpendingProof | null>;
+  /** Turns two notes into one when `amount` needs more notes than a proof takes, or null. Without it, the whole balance except its smallest notes. */
+  proveJoin(amount?: bigint): Promise<JoinProof | null>;
   /** Adds a note paid to this company, known without its notice. False while the pool does not hold it. */
   addNote(amount: bigint, blinding: bigint): Promise<boolean>;
 }
@@ -172,28 +191,60 @@ const JOIN_LOOKS = 15;
 const JOIN_LOOK_MS = 2000;
 
 /**
- * Joins small notes, one transaction for each two, until one proof can cover `amount`. The pool shows
- * who signs, so `account` is the throwaway account of the RFQ and never the company's own.
+ * Joins small notes, one transaction for each two, until one proof can cover `amount`. The pool shows who signs, so each join has an account of its own: not the RFQ's, nor the company's.
  */
 export async function joinNotes(
   caller: ContractCaller,
   network: Network,
-  account: Keypair,
+  server: Pick<TernaServer, "openAccount">,
+  keys: CompanyKeys,
   wallet: PoolWallet,
   amount: bigint,
 ): Promise<void> {
-  for (let join = await wallet.proveJoin(amount); join; join = await wallet.proveJoin(amount)) {
-    const { spent } = join;
-    await transact(caller, network, account, join, () => undefined);
-    for (let look = 1; !(await spent()); look++) {
-      if (look === JOIN_LOOKS) throw new PoolError("unconfirmed");
-      await new Promise((resolve) => setTimeout(resolve, JOIN_LOOK_MS));
-    }
+  while (await joinOnce(caller, network, server, keys, wallet, amount));
+}
+
+/** One join, or false when none is needed. */
+async function joinOnce(
+  caller: ContractCaller,
+  network: Network,
+  server: Pick<TernaServer, "openAccount">,
+  keys: CompanyKeys,
+  wallet: PoolWallet,
+  amount?: bigint,
+): Promise<boolean> {
+  const join = await wallet.proveJoin(amount);
+  if (!join) return false;
+  // The same notes always give the same account, so a second try shows nothing new
+  const account = await keys.throwawayAccount("join", join.notes.join());
+  await server.openAccount(keys, account);
+  await transact(caller, network, account, join, () => undefined);
+  for (let look = 1; !(await join.spent()); look++) {
+    if (look === JOIN_LOOKS) throw new PoolError("unconfirmed");
+    await new Promise((resolve) => setTimeout(resolve, JOIN_LOOK_MS));
+  }
+  return true;
+}
+
+/** Joins in one go. The rest wait for the next movement, so they never use up what the server allows in a day. */
+const TIDY_JOINS = 3;
+
+/** Joins the notes that are left over, long before a payment needs it: done just before, it would say who is paying. */
+export async function tidyNotes(
+  caller: ContractCaller,
+  network: Network,
+  server: Pick<TernaServer, "openAccount">,
+  keys: CompanyKeys,
+  wallet: PoolWallet,
+): Promise<void> {
+  for (let joins = 0; joins < TIDY_JOINS; joins++) {
+    // A turn for each one: a quote close to its deadline does not wait for them all
+    if (!(await wallet.alone(() => joinOnce(caller, network, server, keys, wallet)))) return;
   }
 }
 
 /** Moves USDC of the company's own account into its private balance. */
-export async function depositToPool(
+export function depositToPool(
   caller: ContractCaller,
   network: Network,
   account: Keypair,
@@ -202,7 +253,7 @@ export async function depositToPool(
   onStage: (stage: "proving" | CallStage) => void,
 ): Promise<string> {
   onStage("proving");
-  return transact(caller, network, account, await wallet.proveDeposit(amount), onStage);
+  return wallet.alone(async () => transact(caller, network, account, await wallet.proveDeposit(amount), onStage));
 }
 
 async function transact(...call: Parameters<typeof callPool>): Promise<string> {

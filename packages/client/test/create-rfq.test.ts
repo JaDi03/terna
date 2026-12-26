@@ -10,6 +10,7 @@ import type { SupplierContact, TernaServer } from "../src/server.ts";
 
 // Chain and server are stand-ins: `rfqs` is what the contract holds
 const options = vi.hoisted((): unknown[] => []);
+const calls = vi.hoisted((): { ceiling?: { commitment: bigint; envelope: Uint8Array } }[] => []);
 const chain = vi.hoisted(() => ({ rfqs: [] as { request_hash: Uint8Array; buyer_identity: Uint8Array }[], down: false }));
 vi.mock("../src/generated/terna-rfq.ts", () => ({
   Client: class {
@@ -18,12 +19,12 @@ vi.mock("../src/generated/terna-rfq.ts", () => ({
     }
     get_rfq_count = () => (chain.down ? Promise.reject(new TypeError("fetch failed")) : Promise.resolve({ result: BigInt(chain.rfqs.length) }));
     get_rfq = ({ rfq_id }: { rfq_id: bigint }) => Promise.resolve({ result: { unwrap: () => chain.rfqs[Number(rfq_id) - 1] } });
-    create_rfq = () =>
-      Promise.resolve({
+    create_rfq = (args: { ceiling?: { commitment: bigint; envelope: Uint8Array } }) =>
+      Promise.resolve(void calls.push(args)).then(() => ({
         result: { isErr: () => false },
         built: { operations: [{ type: "invokeHostFunction", func: { toXdr: () => "" } }] },
         simulationData: { result: { auth: [] } },
-      });
+      }));
   },
 }));
 const outcome = vi.spyOn(contractCall, "outcomeOf");
@@ -33,7 +34,7 @@ vi.spyOn(rpc.Server.prototype, "getLatestLedger").mockResolvedValue({ sequence: 
 const buyer = await deriveCompanyKeys(new Uint8Array(32).fill(5));
 const stranger = await deriveCompanyKeys(new Uint8Array(32).fill(6));
 const document = { title: "Paper", quantity: "10", specifications: "A4", delivery: "Monday" };
-const asked = () => ({ document, suppliers: [], closesAt: new Date(), bond: 10_000_000n });
+const asked = () => ({ document, suppliers: [], closesAt: new Date(), bond: 10_000_000n, ceiling: null as bigint | null });
 const relay = vi.fn(() => Promise.resolve({ status: "sent", hash: "aa" }));
 let hashes: string[];
 let creator: RfqCreator;
@@ -95,4 +96,14 @@ it("invites nobody under a name a second node does not give", async () => {
 
 it("does not wait for ever for a node that never answers", () => {
   expect(options.at(-1)).toHaveProperty("server.httpClient.defaults.timeout", 15_000);
+});
+
+it("seals the maximum for the contract, and leaves it out when there is none", async () => {
+  outcome.mockResolvedValue({ status: "confirmed", value: 1n });
+  await create();
+  expect(calls.at(-1)?.ceiling).toBeUndefined();
+  await creator.create(buyer, { ...asked(), ceiling: 50_000_000n }, () => undefined);
+  const sealed = calls.at(-1)?.ceiling;
+  expect(sealed?.commitment).toBeGreaterThan(0n);
+  expect(sealed?.envelope.length).toBeGreaterThan(100);
 });

@@ -34,7 +34,7 @@ const POOLS = [{ state: "opening" }, { state: "in-use" }, { state: "failed" }, {
 const show = (page: ReactElement, pool: PoolState) =>
   renderToStaticMarkup(
     <MemoryRouter>
-      <SessionContext value={{ session: keys, recoveryKey: RECOVERY_KEY, start: () => Promise.resolve(), end: () => undefined }}>
+      <SessionContext value={{ session: keys, recoveryKey: RECOVERY_KEY, name: null, rename: () => undefined, start: () => Promise.resolve(), end: () => undefined }}>
         <PoolContext value={{ pool, refresh: () => Promise.resolve() }}>{page}</PoolContext>
       </SessionContext>
     </MemoryRouter>,

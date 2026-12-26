@@ -22,7 +22,7 @@ const proveJoin = vi.fn<PoolWallet["proveJoin"]>();
 const proveSpend = vi.fn<PoolWallet["proveSpend"]>();
 const openAccount = vi.fn<TernaServer["openAccount"]>();
 const call = vi.fn<(contract: string, method: string, args: xdr.ScVal[], signer: Keypair) => Promise<CallResult>>();
-const wallet = { notes: () => Promise.resolve(notes), proveJoin, proveSpend } as unknown as PoolWallet;
+const wallet = { notes: () => Promise.resolve(notes), proveJoin, proveSpend, alone: (move: () => Promise<unknown>) => move() } as unknown as PoolWallet;
 const getLedgerEntries = (key: xdr.LedgerKey) => {
   if (isDown) return Promise.reject(new Error("the network is down"));
   if (key.type !== "trustline" || !trusted.includes(StrKey.encodeEd25519PublicKey(key.trustLine.accountId.ed25519.value))) return Promise.resolve({ entries: [] });
@@ -58,13 +58,17 @@ it("sends the exact amount to the exact address, from an account used for nothin
   expect(signers()).toEqual(new Set([(await keys.throwawayAccount("withdraw", "b")).publicKey()]));
 });
 
-it("joins small notes from that same account, never from the deposit account", async () => {
+it("joins small notes from another account, never from the one that withdraws or deposits", async () => {
   notes = [note("a", 3n), note("b", 2n), note("c", 1n)];
-  proveJoin.mockResolvedValueOnce({ ...proof, spent: () => Promise.resolve(true) });
+  proveJoin.mockImplementationOnce(() => {
+    notes = [note("ab", 5n), note("c", 1n)];
+    return Promise.resolve({ ...proof, notes: ["a", "b"], spent: () => Promise.resolve(true) });
+  });
   answers.unshift({ status: "confirmed", transaction: "join" });
   expect(await withdraw(6n)).toBe("tx");
   expect(call).toHaveBeenCalledTimes(2);
-  expect(signers()).toEqual(new Set([(await keys.throwawayAccount("withdraw", "a")).publicKey()]));
+  const accounts = await Promise.all([keys.throwawayAccount("join", "a,b"), keys.throwawayAccount("withdraw", "ab")]);
+  expect(signers()).toEqual(new Set(accounts.map((account) => account.publicKey())));
 });
 
 it("refuses an address that cannot receive the money before anything is opened or sent", async () => {
@@ -85,6 +89,9 @@ it("does not take a network that is down for an address that cannot receive", as
 it("warns about what would connect the withdrawal with the company", async () => {
   expect(await withdrawer.review(keys, wallet, recipient, 5n)).toEqual([]);
   expect(await withdrawer.review(keys, wallet, keys.account.publicKey(), 9n)).toEqual(["own-account", "same-amount"]);
+  // A deposit joined with the rest since then was public all the same
+  notes = [{ ...note("a", 100n), spent: true }, { ...note("b", 5000n), spent: true }, note("ab", 5100n)];
+  expect(await withdrawer.review(keys, wallet, recipient, 5000n)).toEqual(["same-amount"]);
 });
 
 it("proves again once when the pool moved, and then stops", async () => {

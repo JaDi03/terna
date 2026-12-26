@@ -277,12 +277,14 @@ describe("relay", () => {
     expect(await flood(6, "declare_void")).toBe(1000);
     client = "192.0.2.9";
     expect((await post("/api/relay", await call(Keypair.random()))).status).toBe(429);
+    expect((await post("/api/relay", await call(Keypair.random(), CONTRACT, "cancel"))).status).toBe(429);
     for (const method of ["submit_bid", "award", "pay", "refund_bond"]) {
       expect((await post("/api/relay", await call(Keypair.random(), CONTRACT, method))).status).toBe(200);
       expect(lanes.at(-1)).toBe("follow");
     }
     const args = [nativeToScVal(BigInt(RFQ_WITH_BIDS), { type: "u64" })];
     expect((await post("/api/relay", await call(Keypair.random(), CONTRACT, "declare_void", args))).status).toBe(200);
+    expect((await post("/api/relay", await call(Keypair.random(), CONTRACT, "cancel", args))).status).toBe(200);
 
     // Joining private notes comes right before a bid or a payment
     const extData = nativeToScVal({ ext_amount: nativeToScVal(0n, { type: "i256" }) }, { type: { ext_amount: ["symbol"] } });
@@ -349,9 +351,14 @@ describe("suppliers", () => {
     for (let i = 0; i < 600; i++) {
       store.addSupplier({ identity: i.toString(16).padStart(64, "0"), name: `Company ${String(i)}`, encryptionKey: "ab".repeat(32), signature: "00" });
     }
-    const list = (await (await app.request("/api/suppliers")).json()) as { suppliers: { name: string }[] };
+    const list = (await (await app.request("/api/suppliers")).json()) as { suppliers: { name: string; identity: string }[] };
     expect(list.suppliers).toHaveLength(500);
-    expect(list.suppliers.slice(0, 2).map(({ name }) => name)).toEqual(["Acme", "Company 599"]);
+    const names = list.suppliers.map(({ name }) => name);
+    expect(names).toEqual(expect.arrayContaining(["Acme", "Company 599"]));
+    expect(names).not.toContain("Company 0");
+    // Who asked first would help to tell whose deposit is whose
+    const ids = list.suppliers.map(({ identity }) => identity);
+    expect(ids).toEqual([...ids].sort());
   });
 
   it("refuses names people cannot read and forged requests", async () => {

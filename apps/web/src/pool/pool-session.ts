@@ -6,6 +6,8 @@ export interface PoolSteps {
   open: () => Promise<OpenPool>;
   /** Adds the payments whose notice did not arrive. */
   collect: (wallet: OpenPool) => Promise<void>;
+  /** Joins the notes that are left over. */
+  tidy: (wallet: OpenPool) => Promise<void>;
   show: (state: PoolState) => void;
 }
 
@@ -43,6 +45,7 @@ export class PoolSession {
     await this.#try("balance", () => this.#read(wallet));
     // Takes seconds the first time: done now, so the first deposit does not wait for it
     await this.#try("proofs", () => wallet.prepare());
+    await this.#tidy(wallet);
   }
 
   /** Reads the balance again. False when there is none open. */
@@ -51,6 +54,8 @@ export class PoolSession {
     if (!wallet) return false;
     await wallet.sync();
     await this.#read(wallet);
+    // The person does not wait for it
+    void this.#tidy(wallet);
     return true;
   }
 
@@ -59,6 +64,10 @@ export class PoolSession {
     const wallet = this.#wallet;
     this.#wallet = null;
     await wallet?.close();
+  }
+
+  #tidy(wallet: OpenPool): Promise<void> {
+    return this.#try("notes", () => this.#steps.tidy(wallet));
   }
 
   /** Asked after every wait: the company may have signed out meanwhile. */

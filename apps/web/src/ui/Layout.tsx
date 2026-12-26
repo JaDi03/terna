@@ -1,10 +1,20 @@
+import { useEffect } from "react";
 import { Link, NavLink, Outlet } from "react-router";
 import { contractUrl, network } from "../chain.ts";
+import { useAuditor } from "../session/auditor.ts";
 import { useSession } from "../session/session.ts";
 import { Wordmark } from "./Wordmark.tsx";
 
 export function Layout() {
-  const { session } = useSession();
+  const { session, name } = useSession();
+  const { keys: auditor } = useAuditor();
+  const title = name ?? (auditor ? "Auditor" : null);
+
+  // Tells apart the tabs of several companies
+  useEffect(() => {
+    document.title = title === null ? "Terna: sealed-bid purchasing on Stellar" : `${title} | Terna`;
+  }, [title]);
+
   return (
     <>
       <header className="topbar">
@@ -12,10 +22,13 @@ export function Layout() {
           <Wordmark />
         </Link>
         <nav aria-label="Main">
-          <NavLink to="/rfqs">RFQs</NavLink>
-          <NavLink to="/auditor">Auditor</NavLink>
+          {/* An auditor's list opens every quote; the public one would show it less */}
+          {(session ?? !auditor) && <NavLink to="/rfqs">RFQs</NavLink>}
+          <NavLink to="/auditor">{auditor ? "RFQs to audit" : "Auditor"}</NavLink>
           {session && <NavLink to="/wallet">Wallet</NavLink>}
-          <NavLink to="/company">{session ? "Your company" : "Sign in"}</NavLink>
+          <NavLink to="/company" className="topbar__company">
+            {session ? (name ?? "Your company") : "Sign in"}
+          </NavLink>
         </nav>
       </header>
       <main>

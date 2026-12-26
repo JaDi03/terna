@@ -9,7 +9,8 @@ import { companyId, deriveCompanyKeys, type CompanyKeys } from "../src/keys.ts";
 import { testnet } from "../src/network.ts";
 import { WitnessError } from "../src/nodes.ts";
 import { noteCommitment } from "../src/poseidon2.ts";
-import { notesToJoin, notesToPay, notesToSpend, PoolError, type Note, type PoolWallet } from "../src/private-pool.ts";
+import type { TernaServer } from "../src/server.ts";
+import { notesToJoin, notesToPay, tidyNotes, notesToSpend, notesToTidy, PoolError, type Note, type PoolWallet } from "../src/private-pool.ts";
 import type { BidView, RfqReader, RfqView } from "../src/rfq.ts";
 import { encryptionKeyOf } from "../src/sealed-box.ts";
 import { canTakeDeposit, Settler } from "../src/settle.ts";
@@ -18,8 +19,9 @@ const note = (amount: number, state: Partial<Note> = {}): Note => ({ id: String(
 const amounts = (notes: Note[] | null) => notes?.map(({ amount }) => Number(amount));
 
 describe("choosing notes", () => {
-  it("spends the smallest note that is enough, or the two largest", () => {
-    expect(amounts(notesToSpend([note(9), note(5), note(7)], 6n))).toEqual([7]);
+  it("spends the smallest note that is enough and the largest other one, or the two largest", () => {
+    expect(amounts(notesToSpend([note(9), note(5), note(7)], 6n))).toEqual([7, 9]);
+    expect(amounts(notesToSpend([note(9), note(5, { pending: true })], 6n))).toEqual([9]);
     expect(amounts(notesToSpend([note(3), note(5), note(4)], 9n))).toEqual([5, 4]);
     expect(() => notesToSpend([note(3), note(5), note(4)], 10n)).toThrow("too-many-notes");
     expect(() => notesToSpend([note(3), note(9, { spent: true }), note(9, { pending: true })], 4n)).toThrow("not-enough");
@@ -28,7 +30,7 @@ describe("choosing notes", () => {
   it("never lets two proofs of one payment go through", () => {
     const day = 24 * 3600 * 1000;
     const earlier = { notes: ["9"], madeAt: 0 };
-    expect(amounts(notesToPay([note(5), note(9)], 5n, null))).toEqual([5]);
+    expect(amounts(notesToPay([note(5), note(9)], 5n, null))).toEqual([5, 9]);
     // The earlier proof may still go through: the same note, though a smaller one is enough
     expect(amounts(notesToPay([note(5), note(9)], 5n, earlier, 30 * day))).toEqual([9]);
     // Its note went elsewhere and the change was not found: the earlier proof is void
@@ -49,6 +51,12 @@ describe("choosing notes", () => {
     }
     expect(joins).toBe(3);
     expect(() => notesToJoin(notes, 16n)).toThrow("not-enough");
+  });
+
+  it("tidies only while the balance takes more than one proof, and never for tiny notes", () => {
+    expect(amounts(notesToTidy([note(1), note(5), note(3)], 1n))).toEqual([5, 3]);
+    expect(notesToTidy([note(1), note(5), note(3, { spent: true }), note(2, { pending: true })], 1n)).toBeNull();
+    expect(notesToTidy([note(50), note(30), ...Array.from({ length: 40 }, () => note(1))], 10n)).toBeNull();
   });
 });
 
@@ -89,13 +97,14 @@ describe("paying the winner", () => {
   const call = vi.fn<(contract: string, method: string, args: xdr.ScVal[], signer: Keypair) => Promise<CallResult>>();
   // Any XDR value: the stand-in contract does not read the proof
   const proof = { proof: "AAAAAQ==", extData: "AAAAAQ==" };
-  const wallet = { noteEncryptionKey: ownNotice, provePayment, wasPaid, addNote, proveJoin } as unknown as PoolWallet;
+  const wallet = { noteEncryptionKey: ownNotice, provePayment, wasPaid, addNote, proveJoin, alone: (move: () => Promise<unknown>) => move() } as unknown as PoolWallet;
   const first = { rfq: () => Promise.resolve({ ...rfq, ...lie.rfq }), bids: () => Promise.resolve([lie.bid ?? bid]) };
   const second = { rfq: () => Promise.resolve(rfq), bids: () => Promise.resolve([bid]) };
   const settler = new Settler(
     testnet,
     { ...first, nodes: [first, second] } as unknown as RfqReader,
     { call } as unknown as ContractCaller,
+    { openAccount: () => Promise.resolve() } as unknown as TernaServer,
   );
 
   beforeAll(async () => {
@@ -161,9 +170,9 @@ describe("paying the winner", () => {
     expect(signer?.publicKey()).toBe((await buyer.throwawayAccount("buy", rfq.requestHash)).publicKey());
   });
 
-  it("joins small notes from the buyer's account of this RFQ, never from its deposit account", async () => {
-    const join = { ...proof, spent: () => Promise.resolve(true) };
-    proveJoin.mockResolvedValueOnce(join).mockResolvedValueOnce(join);
+  it("joins small notes from accounts of their own, never from the RFQ's or the one that deposits", async () => {
+    const join = (...notes: string[]) => ({ ...proof, notes, spent: () => Promise.resolve(true) });
+    proveJoin.mockResolvedValueOnce(join("a", "b")).mockResolvedValueOnce(join("c", "d"));
     answers = ["join 1", "join 2", "tx"].map((transaction) => ({ status: "confirmed", transaction }));
     expect(await pay()).toBe("tx");
     expect(call.mock.calls.map(([contract, method]) => [contract, method])).toEqual([
@@ -171,11 +180,33 @@ describe("paying the winner", () => {
       [testnet.poolContract, "transact"],
       [testnet.rfqContract, "pay"],
     ]);
-    const account = (await buyer.throwawayAccount("buy", rfq.requestHash)).publicKey();
-    for (const [, method, args, signer] of call.mock.calls) {
-      expect(signer.publicKey()).toBe(account);
-      if (method === "transact") expect(args[2] && scValToNative(args[2])).toBe(account);
+    const signers = call.mock.calls.map(([, , , signer]) => signer.publicKey());
+    expect(new Set([...signers, buyer.account.publicKey()]).size).toBe(4);
+    for (const [i, [, method, args]] of call.mock.calls.entries()) {
+      if (method === "transact") expect(args[2] && scValToNative(args[2])).toBe(signers[i]);
     }
+  });
+
+  it("joins what is left over with no payment in sight, and tries again from the same account", async () => {
+    const join = { ...proof, notes: ["a", "b"], spent: () => Promise.resolve(true) };
+    const tidy = () => tidyNotes({ call } as unknown as ContractCaller, testnet, { openAccount: () => Promise.resolve() }, buyer, wallet);
+    proveJoin.mockResolvedValueOnce(join);
+    answers = [{ status: "refused", code: null }];
+    await expect(tidy()).rejects.toThrow("refused");
+    proveJoin.mockResolvedValueOnce(join);
+    answers = [{ status: "confirmed", transaction: "join" }];
+    await tidy();
+    expect(proveJoin).toHaveBeenCalledWith(undefined);
+    expect(new Set(call.mock.calls.map(([, , , signer]) => signer.publicKey())).size).toBe(1);
+  });
+
+  it("joins a few at a time, and lets a waiting movement in between", async () => {
+    proveJoin.mockResolvedValue({ ...proof, notes: ["a", "b"], spent: () => Promise.resolve(true) });
+    call.mockResolvedValue({ status: "confirmed", transaction: "join" });
+    const alone = vi.fn((move: () => Promise<unknown>) => move());
+    const queued = { ...wallet, alone } as unknown as PoolWallet;
+    await tidyNotes({ call } as unknown as ContractCaller, testnet, { openAccount: () => Promise.resolve() }, buyer, queued);
+    expect([alone.mock.calls.length, call.mock.calls.length]).toEqual([3, 3]);
   });
 
   it("does not take the word of one node for paid, before or after sending", async () => {

@@ -25,7 +25,7 @@ const result: AuditResult = {
 const decision: Decision = { outcome: "awarded", invalid: [], removed: [], cancelledAfterClose: false, transaction: "award-tx", at };
 const payment = { amount: secret.price, noteKey: secret.noteKey, blinding: secret.blinding, transaction: "pay-tx", at };
 const write = (change: Partial<AuditResult> = {}) =>
-  writeFiles(testnet, { rfq, result: { ...result, ...change }, payment, names: new Map([[supplier, "Acme"]]) }, decision);
+  writeFiles(testnet, { rfq, result: { ...result, ...change }, payment, ceiling: null, names: new Map([[supplier, "Acme"]]) }, decision);
 
 describe("the auditor's files", () => {
   it("keep every price, amount and key out of the public record", async () => {
@@ -52,6 +52,16 @@ describe("the auditor's files", () => {
     expect(recordHash).not.toBe((await write()).recordHash);
   });
 
+  it("tell the public that there was a maximum, and only the auditor how much", async () => {
+    const ceiling = { amount: 2_345_678_901n, salt: 999_003n };
+    const audit = { rfq: { ...rfq, hasCeiling: true }, result, payment, ceiling, names: new Map<string, string>() };
+    const { report, record } = await writeFiles(testnet, audit, decision);
+    expect((JSON.parse(report) as { maximum: unknown }).maximum).toEqual({ set: true, amount: "2345678901", salt: "999003" });
+    expect((JSON.parse(record) as { maximum: unknown }).maximum).toEqual({ set: true });
+    // An RFQ without one keeps the file, and so the hash, it was recorded with
+    expect((await write()).report).not.toContain("maximum");
+  });
+
   describe("name the award proof", () => {
     const [low, marked, removed, broken, gone] = ["a1", "a2", "a3", "a4", "a5"].map((id) => id.repeat(32)) as [string, string, string, string, string];
     const quote = (id: string, change: Partial<AuditResult["bids"][number]> = {}) =>
@@ -60,7 +70,7 @@ describe("the auditor's files", () => {
     // `gone` was removed from the supplier list and its envelope does not open either
     const all = [quote(low), quote(marked, { marked: true }), quote(removed, { standing: "removed" }), quote(broken, unopened), quote(gone, unopened)];
     const proofIn = async (change: Partial<Decision>, { hasCeiling = false, bids = all } = {}) => {
-      const audit = { rfq: { ...rfq, hasCeiling }, result: { ...result, bids }, payment: null, names: new Map<string, string>() };
+      const audit = { rfq: { ...rfq, hasCeiling }, result: { ...result, bids }, payment: null, ceiling: null, names: new Map<string, string>() };
       const { report, record } = await writeFiles(testnet, audit, { ...decision, invalid: [marked], removed: [removed, gone], ...change });
       const [inReport, inRecord] = [report, record].map((text) => (JSON.parse(text) as { awardProof: unknown }).awardProof);
       expect(inRecord).toEqual(inReport);

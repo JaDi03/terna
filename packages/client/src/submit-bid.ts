@@ -46,7 +46,17 @@ export class BidSubmitter {
   }
 
   /** Delivers a sealed bid with its deposit to the RFQ `seen` on screen. Returns its transaction, or null if only the bid was found on chain. */
-  async submit(
+  submit(
+    keys: CompanyKeys,
+    wallet: PoolWallet,
+    seen: RfqView,
+    price: bigint,
+    onStage: (stage: BidStage) => void,
+  ): Promise<string | null> {
+    return wallet.alone(() => this.#submit(keys, wallet, seen, price, onStage));
+  }
+
+  async #submit(
     keys: CompanyKeys,
     wallet: PoolWallet,
     seen: RfqView,
@@ -87,7 +97,7 @@ export class BidSubmitter {
       keys.throwawayAccount("bid", String(rfqId)),
     ]);
     await this.#server.openAccount(keys, account);
-    await joinNotes(this.#caller, this.#network, account, wallet, rfq.bond);
+    await joinNotes(this.#caller, this.#network, this.#server, keys, wallet, rfq.bond);
     const tag = await bondTagNote(contract, rfqId, supplier);
     const signature = keys.identity.sign(bindMessage(contract, account.publicKey()));
 

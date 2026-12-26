@@ -92,7 +92,7 @@ export function createApp(services: Services): Hono {
   const laneOf = async ({ account, method, isPoolMove, rfq }: SignedCall): Promise<Lane> => {
     if (method === "create_rfq") return "start";
     if (isPoolMove) return parties.has(account) ? "follow" : "start";
-    if (method === "declare_void") return rfq !== null && (await hasBids(rfq).catch(() => false)) ? "follow" : "start";
+    if (method === "declare_void" || method === "cancel") return rfq !== null && (await hasBids(rfq).catch(() => false)) ? "follow" : "start";
     return "follow";
   };
 
@@ -227,7 +227,7 @@ export function createApp(services: Services): Hono {
     return HEX_32.test(supplier) ? c.json({ strays: store.strays(supplier, STRAY_LIST) }) : invalid(c);
   });
 
-  // Anyone can ask to be a supplier, so the approved ones go first: the list always has room for them
+  // Anyone can ask to be a supplier: the list always has room for the approved ones
   app.get("/api/suppliers", async (c) => c.json({ suppliers: store.suppliers(SUPPLIER_LIST, await approvedSuppliers()) }));
 
   // What the contract said, for when the public RPC has forgotten it. `after` is the id of the last event read

@@ -1,6 +1,7 @@
 import { Address } from "@stellar/stellar-sdk";
 import { auditorEncryptionSeed } from "./auditor-key.ts";
 import { auditRfq, readDecision, type AuditResult, type Decision } from "./audit.ts";
+import { openCeiling, type Ceiling } from "./ceiling.ts";
 import { closeSignature } from "./drand.ts";
 import { remembersSince } from "./events.ts";
 import { fromHex, toHex } from "./hex.ts";
@@ -36,12 +37,14 @@ export interface FullAudit {
   rfq: RfqView;
   result: AuditResult;
   payment: PoolPayment | null;
+  /** The buyer's maximum, or null when it set none, it is still sealed or it does not open. */
+  ceiling: Ceiling | null;
   names: Map<string, string>;
   /** Null while the verdict can still change on its own: something is undecided, unpaid or waiting for a ruling. */
   files: AuditFiles | null;
 }
 
-type Reader = Pick<RfqReader, "rfq" | "bids" | "supplierName" | "approvedSuppliers">;
+type Reader = Pick<RfqReader, "rfq" | "bids" | "ceiling" | "supplierName" | "approvedSuppliers">;
 
 /**
  * Audits an RFQ from the chain alone: two people with the view key get the same files, byte for byte, while the
@@ -61,17 +64,21 @@ export async function auditFromChain(
     winning ? readPayment(network, viewKey, BigInt(winning.commitment), found.closesAt) : null,
     Promise.all(bids.map(async ({ supplier }) => [supplier, await reader.supplierName(supplier)] as const)),
   ]);
-  const lapse = hasLapsed(found, decision, now) ? await readLapse(network, reader, found, bids) : null;
+  const lapsed = hasLapsed(found, decision, now);
   // The buyer could open the bids with drand's signature even if nobody gave it to the contract
-  const missing = lapse && !found.drandSignature && bids.length > 0;
+  const missing = lapsed && !found.drandSignature && bids.length > 0;
   const rfq = missing ? { ...found, drandSignature: toHex(await closeSignature(found.drandRound)) } : found;
+  const sealed = rfq.hasCeiling && rfq.drandSignature ? await reader.ceiling(rfqId) : null;
+  // A maximum its buyer sealed wrong is not a network failure: the audit goes on and says it does not open
+  const ceiling = sealed && (await openCeiling(network.rfqContract, rfq, sealed, seed).catch(() => null));
+  const lapse = lapsed ? await readLapse(network, reader, found, bids, ceiling?.amount ?? null) : null;
   const paid = payment !== null || ((await remembersSince(network, rfq.closesAt)) ? false : null);
   const result = await auditRfq(network, rfq, bids, decision, seed, paid, lapse, now);
   const waiting = result.bids.some(({ bond }) => bond === "Invalid") && now < rulingEnds(rfq);
   const final = decision !== null && !waiting && (result.verdict === "pass" || result.verdict === "fraud");
   const known = new Map(names.flatMap(([id, name]) => (name === null ? [] : [[id, name] as const])));
-  const files = final ? await writeFiles(network, { rfq, result, payment, names: known }, decision) : null;
-  return { rfq, result, payment, names: known, files };
+  const files = final ? await writeFiles(network, { rfq, result, payment, ceiling, names: known }, decision) : null;
+  return { rfq, result, payment, ceiling, names: known, files };
 }
 
 /** The proof the RFQ contract checked before it accepted the decision, or null when that decision needs none. */
@@ -88,7 +95,7 @@ const digest = async (text: string) => toHex(new Uint8Array(await crypto.subtle.
 
 export async function writeFiles(
   network: Pick<Network, "passphrase" | "rfqContract" | "awardVerifier">,
-  { rfq, result, payment, names }: Omit<FullAudit, "files">,
+  { rfq, result, payment, ceiling, names }: Omit<FullAudit, "files">,
   decision: Decision,
 ): Promise<AuditFiles> {
   const write = (confidential: boolean): string => {
@@ -106,6 +113,9 @@ export async function writeFiles(
       drandSignature: rfq.drandSignature,
       decision: { outcome: decision.outcome, transaction: decision.transaction, at: decision.at.toISOString() },
       awardProof: awardProof(network, rfq, result.bids, decision),
+      ...(rfq.hasCeiling && {
+        maximum: { set: true, ...secret({ amount: ceiling?.amount.toString() ?? null, salt: ceiling?.salt.toString() ?? null }) },
+      }),
       winner: rfq.winner,
       quotes: result.bids.map((bid) => ({
         supplier: bid.supplier,

@@ -1,4 +1,4 @@
-import { companyId, formatUsdc, parseUsdc, type CreatedRfq, type CreateStage, type SupplierContact } from "@terna/client";
+import { companyId, CreateError, formatUsdc, parseUsdc, type CreatedRfq, type CreateStage, type SupplierContact } from "@terna/client";
 import { useState, type SyntheticEvent } from "react";
 import { Link } from "react-router";
 import { creator, network, reader, server, transactionUrl } from "../chain.ts";
@@ -7,6 +7,7 @@ import { useSession } from "../session/session.ts";
 import { namesOf } from "../ui/names.ts";
 import { explain } from "../ui/problems.ts";
 import { Stages } from "../ui/Stages.tsx";
+import { useDraft } from "../ui/useDraft.ts";
 import { useLoad } from "../ui/useLoad.ts";
 
 const MAX_INVITED = 10;
@@ -15,6 +16,9 @@ const MIN_OPEN_MS = 2 * 60_000;
 /** The longest the contract accepts. */
 const MAX_OPEN_MS = 90 * 24 * 3600_000;
 const DEFAULT_OPEN_MS = 24 * 3600_000;
+
+/** Marks a draft whose RFQ was already on its way to Stellar. */
+const SENT = "sent";
 
 const STAGES: Record<CreateStage, string> = {
   sealing: "Encrypting the RFQ for your suppliers",
@@ -45,6 +49,10 @@ export function NewRfq() {
   const { pool } = usePool();
   const [suppliers, reload] = useLoad(loadSuppliers);
   const [defaultClose] = useState(() => localTime(new Date(Date.now() + DEFAULT_OPEN_MS)));
+  const { draft, save, note, drop } = useDraft(
+    `${session ? companyId(session) : ""}/new-rfq`,
+    suppliers.state === "ready" ? [SENT] : [SENT, "supplier"],
+  );
   const [stage, setStage] = useState<CreateStage | null>(null);
   const [problem, setProblem] = useState("");
   const [created, setCreated] = useState<CreatedRfq | null>(null);
@@ -94,6 +102,7 @@ export function NewRfq() {
     };
     const invited = available.filter((supplier) => form.getAll("supplier").includes(supplier.identity));
     const bond = parseUsdc(text("bond"));
+    const ceiling = text("ceiling") === "" ? null : parseUsdc(text("ceiling"));
     const closesAt = new Date(text("closesAt"));
     const { minAmount, maxAmount } = network;
     if (invited.length === 0 || invited.length > MAX_INVITED) {
@@ -102,6 +111,10 @@ export function NewRfq() {
     }
     if (bond === null || bond < minAmount || bond > maxAmount) {
       setProblem(`The security deposit must be between ${formatUsdc(minAmount)} and ${formatUsdc(maxAmount)} USDC.`);
+      return;
+    }
+    if (text("ceiling") !== "" && (ceiling === null || ceiling < minAmount || ceiling > maxAmount)) {
+      setProblem(`The maximum budget must be between ${formatUsdc(minAmount)} and ${formatUsdc(maxAmount)} USDC, or empty.`);
       return;
     }
     if (!(closesAt.getTime() >= Date.now() + MIN_OPEN_MS)) {
@@ -124,10 +137,17 @@ export function NewRfq() {
     }
     setProblem("");
     setStage("sealing");
+    save(event.currentTarget);
+    const onStage = (now: CreateStage) => {
+      setStage(now);
+      if (now === "sending") note(SENT, ["1"]);
+    };
     try {
-      setCreated(await creator.create(session, { document, suppliers: invited, closesAt, bond }, setStage));
+      setCreated(await creator.create(session, { document, suppliers: invited, closesAt, bond, ceiling }, onStage));
+      drop();
     } catch (error) {
       setProblem(explain(error));
+      if (error instanceof CreateError && error.problem !== "unconfirmed") note(SENT, []);
     } finally {
       setStage(null);
     }
@@ -142,71 +162,95 @@ export function NewRfq() {
           <Link to="/wallet">add it now</Link>: a deposit made just before a payment lets others connect the two.
         </p>
       )}
-      <form className="form" onSubmit={(event) => void submit(event)}>
-        <fieldset disabled={stage !== null}>
-          <label>
-            Item or service
-            <input name="title" required maxLength={120} placeholder="Metered rack PDUs" />
-          </label>
-          <label>
-            Quantity
-            <input name="quantity" required maxLength={120} placeholder="12 units" />
-          </label>
-          <label>
-            Specifications
-            <textarea name="specifications" required maxLength={8000} rows={5} />
-          </label>
-          <label>
-            Delivery
-            <input name="delivery" required maxLength={400} placeholder="Where and by when" />
-          </label>
-          <label>
-            Quote deadline
-            <input name="closesAt" type="datetime-local" required defaultValue={defaultClose} />
-          </label>
-          <label>
-            Security deposit, in USDC
-            <input name="bond" required inputMode="decimal" defaultValue="1" />
-            <small>Each supplier pays it to send a quote, and gets it back unless its quote cannot be opened.</small>
-          </label>
-          <div role="group" aria-labelledby="invited">
-            <p id="invited">Invite suppliers</p>
-            {suppliers.state === "loading" && <p>Reading the approved suppliers…</p>}
-            {suppliers.state === "failed" && (
-              <p>
-                The list could not be read.{" "}
-                <button type="button" className="link" onClick={reload}>
-                  Try again
-                </button>
-              </p>
-            )}
-            {suppliers.state === "ready" && available.length === 0 && unreachable === 0 && (
-              <p>There is no approved supplier to invite yet.</p>
-            )}
-            {unreachable > 0 && (
-              <p>
-                {unreachable} approved{" "}
-                {unreachable === 1 ? "supplier has" : "suppliers have"} not left their contact on this copy
-                of Terna, so you cannot invite them here yet.
-              </p>
-            )}
-            {suppliers.state === "ready" &&
-              available.map((supplier) => (
-                <label key={supplier.identity} className="check">
-                  <input type="checkbox" name="supplier" value={supplier.identity} />
-                  {suppliers.value.label(supplier.identity)}
-                </label>
-              ))}
-          </div>
-          <button type="submit" className="button button--primary">
-            {stage ? "Creating…" : "Create RFQ"}
-          </button>
-        </fieldset>
-        {stage && <Stages labels={STAGES} now={stage} />}
-        <p className="problem" role="alert">
-          {problem}
-        </p>
-      </form>
+      {draft?.[SENT]?.length ? (
+        <div className="notice">
+          <p>
+            You left this page while this RFQ was being sent, so it may already exist.{" "}
+            <Link to="/rfqs">Check your RFQs</Link> before you create it again.
+          </p>
+        </div>
+      ) : null}
+      {draft && (
+        <form
+          className="form"
+          onSubmit={(event) => void submit(event)}
+          onChange={(event) => {
+            save(event.currentTarget);
+          }}
+        >
+          <fieldset disabled={stage !== null}>
+            <label>
+              Item or service
+              <input name="title" defaultValue={draft.title?.[0]} required maxLength={120} placeholder="Metered rack PDUs" />
+            </label>
+            <label>
+              Quantity
+              <input name="quantity" defaultValue={draft.quantity?.[0]} required maxLength={120} placeholder="12 units" />
+            </label>
+            <label>
+              Specifications
+              <textarea name="specifications" defaultValue={draft.specifications?.[0]} required maxLength={8000} rows={5} />
+            </label>
+            <label>
+              Delivery
+              <input name="delivery" defaultValue={draft.delivery?.[0]} required maxLength={400} placeholder="Where and by when" />
+            </label>
+            <label>
+              Quote deadline
+              <input name="closesAt" type="datetime-local" required defaultValue={draft.closesAt?.[0] ?? defaultClose} />
+            </label>
+            <label>
+              Security deposit, in USDC
+              <input name="bond" required inputMode="decimal" defaultValue={draft.bond?.[0] ?? "1"} />
+              <small>Each supplier pays it to send a quote, and gets it back unless its quote cannot be opened.</small>
+            </label>
+            <label>
+              Maximum budget, in USDC (optional)
+              <input name="ceiling" inputMode="decimal" autoComplete="off" defaultValue={draft.ceiling?.[0]} />
+              <small>
+                Suppliers see that you set one, never how much. If every quote is above it, the RFQ ends without a winner. You
+                cannot change it later.
+              </small>
+            </label>
+            <div role="group" aria-labelledby="invited">
+              <p id="invited">Invite suppliers</p>
+              {suppliers.state === "loading" && <p>Reading the approved suppliers…</p>}
+              {suppliers.state === "failed" && (
+                <p>
+                  The list could not be read.{" "}
+                  <button type="button" className="link" onClick={reload}>
+                    Try again
+                  </button>
+                </p>
+              )}
+              {suppliers.state === "ready" && available.length === 0 && unreachable === 0 && (
+                <p>There is no approved supplier to invite yet.</p>
+              )}
+              {unreachable > 0 && (
+                <p>
+                  {unreachable} approved{" "}
+                  {unreachable === 1 ? "supplier has" : "suppliers have"} not left their contact on this copy
+                  of Terna, so you cannot invite them here yet.
+                </p>
+              )}
+              {suppliers.state === "ready" &&
+                available.map((supplier) => (
+                  <label key={supplier.identity} className="check">
+                    <input type="checkbox" name="supplier" value={supplier.identity} defaultChecked={draft.supplier?.includes(supplier.identity)} />
+                    {suppliers.value.label(supplier.identity)}
+                  </label>
+                ))}
+            </div>
+            <button type="submit" className="button button--primary">
+              {stage ? "Creating…" : "Create RFQ"}
+            </button>
+          </fieldset>
+          {stage && <Stages labels={STAGES} now={stage} />}
+          <p className="problem" role="alert">
+            {problem}
+          </p>
+        </form>
+      )}
     </section>
   );
 }

@@ -1,15 +1,17 @@
 import { nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { readCeiling, type Ceiling } from "./ceiling.ts";
 import type { CallStage, ContractCaller } from "./contract-call.ts";
 import { fromHex } from "./hex.ts";
 import type { CompanyKeys } from "./keys.ts";
 import type { Network } from "./network.ts";
-import { lowestBids, openBids, type OpenedBid } from "./open-bids.ts";
+import { fitsCeiling, lowestBids, openBids, type OpenedBid } from "./open-bids.ts";
+import { ceilingCommitment } from "./poseidon2.ts";
 import type { RfqReader, RfqView } from "./rfq.ts";
-import { agreedBids } from "./witness.ts";
+import { agreedBids, agreedRfq } from "./witness.ts";
 
 export type AwardStage = "proving" | CallStage;
 
-export type AwardProblem = "already-decided" | "bids-changed" | "window-over" | "refused" | "unconfirmed";
+export type AwardProblem = "already-decided" | "bids-changed" | "window-over" | "too-late-to-cancel" | "refused" | "unconfirmed";
 
 export class AwardError extends Error {
   readonly problem: AwardProblem;
@@ -30,11 +32,14 @@ export type AwardProver = (inputs: AwardInputs) => Promise<Uint8Array<ArrayBuffe
 const SLOTS = 10;
 const AWARD_WINDOW_OVER = 23;
 
+/** What the circuit takes. Its public part is what the contract builds on its own from what it holds. */
 export function awardInputs(
   network: Pick<Network, "minAmount" | "maxAmount">,
   invited: string[],
   bids: OpenedBid[],
-  winner: string,
+  /** Null to prove that no valid bid is within the maximum. */
+  winner: string | null,
+  ceiling: Ceiling | null = null,
 ): AwardInputs {
   const slots = Array.from({ length: SLOTS }, (_, slot) => bids.find(({ supplier }) => supplier === invited[slot]));
   const each = (value: (bid: OpenedBid) => bigint) => slots.map((bid) => (bid ? value(bid) : 0n).toString());
@@ -44,21 +49,29 @@ export function awardInputs(
   return {
     cPay: each(({ commitment }) => commitment),
     valid: each(({ standing }) => (standing === "valid" ? 1n : 0n)),
-    hasCeiling: ["0"],
-    ceilingCommitment: ["0"],
-    winner: [invited.indexOf(winner).toString()],
+    hasCeiling: [ceiling ? "1" : "0"],
+    ceilingCommitment: [(ceiling ? ceilingCommitment(ceiling.amount, ceiling.salt) : 0n).toString()],
+    winner: [winner === null ? "0" : invited.indexOf(winner).toString()],
     minAmount: [network.minAmount.toString()],
     maxAmount: [network.maxAmount.toString()],
-    mode: ["0"],
+    mode: [winner === null ? "1" : "0"],
     price: secret(({ price }) => price),
     notePk: secret(({ noteKey }) => noteKey),
     blinding: secret(({ blinding }) => blinding),
-    ceiling: ["0"],
-    ceilingSalt: ["0"],
+    ceiling: [(ceiling?.amount ?? 0n).toString()],
+    ceilingSalt: [(ceiling?.salt ?? 0n).toString()],
   };
 }
 
 const bytes = (hex: string) => xdr.ScVal.scvBytes(fromHex(hex));
+
+function proofArg(proof: Uint8Array<ArrayBuffer>): xdr.ScVal {
+  const part = (from: number, to: number) => xdr.ScVal.scvBytes(proof.slice(from, to));
+  return nativeToScVal({ a: part(0, 64), b: part(64, 192), c: part(192, 256) }, { type: { a: ["symbol"], b: ["symbol"], c: ["symbol"] } });
+}
+
+/** Sent any later, it could reach the contract after the deadline and count as made with the prices in sight. */
+const CANCEL_MARGIN_MS = 60_000;
 
 export class Awarder {
   readonly #network: Network;
@@ -80,38 +93,58 @@ export class Awarder {
     onStage: (stage: AwardStage) => void,
   ): Promise<string | null> {
     onStage("proving");
-    const { rfq, bids } = await this.#open(keys, rfqId);
-    if (!lowestBids(bids).includes(winner)) throw new AwardError("bids-changed");
-    const proof = await prove(awardInputs(this.#network, rfq.invited, bids, winner));
-    const part = (from: number, to: number) => xdr.ScVal.scvBytes(proof.slice(from, to));
+    const { rfq, bids, ceiling } = await this.#open(keys, rfqId);
+    if (!lowestBids(bids).includes(winner) || !fitsCeiling(bids, ceiling)) throw new AwardError("bids-changed");
+    const proof = await prove(awardInputs(this.#network, rfq.invited, bids, winner, ceiling));
     const args = [
       nativeToScVal(BigInt(rfqId), { type: "u64" }),
       bytes(winner),
       invalidOf(bids),
-      nativeToScVal({ a: part(0, 64), b: part(64, 192), c: part(192, 256) }, { type: { a: ["symbol"], b: ["symbol"], c: ["symbol"] } }),
+      proofArg(proof),
     ];
     return this.#decide(keys, rfq, "award", args, onStage, (now) => now.winner === winner);
   }
 
-  /** Ends an RFQ that got no valid bid. */
-  async closeWithoutAward(keys: CompanyKeys, rfqId: number, onStage: (stage: CallStage) => void): Promise<string | null> {
-    const { rfq, bids } = await this.#open(keys, rfqId);
-    if (lowestBids(bids).length > 0) throw new AwardError("bids-changed");
-    const args = [nativeToScVal(BigInt(rfqId), { type: "u64" }), invalidOf(bids), xdr.ScVal.scvVoid()];
+  /** Ends an RFQ that got no valid bid, or none within the maximum: that one is proven, without showing it. */
+  async closeWithoutAward(
+    keys: CompanyKeys,
+    rfqId: number,
+    prove: AwardProver,
+    onStage: (stage: AwardStage) => void,
+  ): Promise<string | null> {
+    onStage("proving");
+    const { rfq, bids, ceiling } = await this.#open(keys, rfqId);
+    if (fitsCeiling(bids, ceiling)) throw new AwardError("bids-changed");
+    const proof = lowestBids(bids).length > 0 ? proofArg(await prove(awardInputs(this.#network, rfq.invited, bids, null, ceiling))) : xdr.ScVal.scvVoid();
+    const args = [nativeToScVal(BigInt(rfqId), { type: "u64" }), invalidOf(bids), proof];
     return this.#decide(keys, rfq, "declare_void", args, onStage, (now) => now.phase === "void");
   }
 
+  /** Ends the RFQ `seen` on screen before an award. After the deadline it stays on record as made with the prices in sight. */
+  async cancel(keys: CompanyKeys, seen: RfqView, onStage: (stage: CallStage) => void): Promise<string | null> {
+    const rfq = await agreedRfq(this.#reader, seen);
+    const late = rfq.phase !== "open" || rfq.closesAt.getTime() < Date.now() + CANCEL_MARGIN_MS;
+    if (seen.phase === "open" && late && rfq.phase !== "cancelled") throw new AwardError("too-late-to-cancel");
+    if (rfq.phase !== "open" && rfq.phase !== "closed") throw new AwardError("already-decided");
+    const args = [nativeToScVal(BigInt(rfq.id), { type: "u64" })];
+    return this.#decide(keys, rfq, "cancel", args, onStage, (now) => now.phase === "cancelled");
+  }
+
   /** Reads everything again: the supplier list may have changed since the buyer opened the page. */
-  async #open(keys: CompanyKeys, rfqId: number): Promise<{ rfq: RfqView; bids: OpenedBid[] }> {
+  async #open(keys: CompanyKeys, rfqId: number): Promise<{ rfq: RfqView; bids: OpenedBid[]; ceiling: Ceiling | null }> {
     const [{ rfq, bids }, approved] = await Promise.all([agreedBids(this.#reader, rfqId), this.#reader.approvedSuppliers()]);
     if (rfq.phase !== "closed") throw new AwardError("already-decided");
-    return { rfq, bids: await openBids(this.#network, rfq, bids, approved, keys.encryptionSeed) };
+    const [opened, ceiling] = await Promise.all([
+      openBids(this.#network, rfq, bids, approved, keys.encryptionSeed),
+      readCeiling(this.#network, this.#reader, rfq, keys.encryptionSeed),
+    ]);
+    return { rfq, bids: opened, ceiling };
   }
 
   async #decide(
     keys: CompanyKeys,
     rfq: RfqView,
-    method: "award" | "declare_void",
+    method: "award" | "declare_void" | "cancel",
     args: xdr.ScVal[],
     onStage: (stage: CallStage) => void,
     done: (now: RfqView) => boolean,
@@ -123,7 +156,7 @@ export class Awarder {
       throw new AwardError("unconfirmed");
     });
     if (done(now)) return null;
-    if (now.phase !== "closed") throw new AwardError("already-decided");
+    if (now.phase !== rfq.phase) throw new AwardError("already-decided");
     if (result.status === "unknown") throw new AwardError("unconfirmed");
     throw new AwardError(result.status === "refused" && result.code === AWARD_WINDOW_OVER ? "window-over" : "refused");
   }

@@ -1,5 +1,7 @@
 import { Address, rpc } from "@stellar/stellar-sdk";
+import { sealCeiling } from "./ceiling.ts";
 import { outcomeOf, signCall } from "./contract-call.ts";
+import { closingRound } from "./drand.ts";
 import { Client } from "./generated/terna-rfq.ts";
 import { toHex } from "./hex.ts";
 import { companyId, type CompanyKeys } from "./keys.ts";
@@ -32,6 +34,8 @@ export interface NewRfq {
   suppliers: SupplierContact[];
   closesAt: Date;
   bond: bigint;
+  /** The most the buyer accepts to pay, or null for no maximum. */
+  ceiling: bigint | null;
 }
 
 export interface CreatedRfq {
@@ -81,7 +85,7 @@ export class RfqCreator {
   /** Creates the RFQ. Asked again after an unconfirmed try, it looks for that one before making another. */
   async create(keys: CompanyKeys, rfq: NewRfq, onStage: (stage: CreateStage) => void): Promise<CreatedRfq> {
     const buyer = companyId(keys);
-    const asked = JSON.stringify([buyer, rfq.document, rfq.suppliers.map(({ identity }) => identity), rfq.bond.toString()]);
+    const asked = JSON.stringify([buyer, rfq.document, rfq.suppliers.map(({ identity }) => identity), rfq.bond.toString(), rfq.ceiling?.toString()]);
     const earlier = this.#unconfirmed.get(asked);
     if (earlier !== undefined) {
       onStage("confirming");
@@ -95,6 +99,13 @@ export class RfqCreator {
     const buyerKey = await encryptionKeyOf(keys.encryptionSeed);
     const readers = [buyerKey, this.#network.auditorEncryptionKey, ...rfq.suppliers.map((supplier) => supplier.encryptionKey)];
     const request = await sealRequest(rfq.document, readers);
+
+    const contract = this.#network.rfqContract;
+    const auditorKey = this.#network.auditorEncryptionKey;
+    const ceiling =
+      rfq.ceiling === null
+        ? undefined
+        : await sealCeiling(rfq.ceiling, [buyerKey, auditorKey], contract, request.hash, closingRound(rfq.closesAt), keys.encryptionSeed);
     await this.#server.saveRequest(request.hash, request.body);
 
     onStage("opening-account");
@@ -112,7 +123,7 @@ export class RfqCreator {
       invited: rfq.suppliers.map((supplier) => bytes(supplier.identity)),
       close_ts: BigInt(Math.floor(rfq.closesAt.getTime() / 1000)),
       bond: rfq.bond,
-      ceiling: undefined,
+      ceiling: ceiling && { commitment: ceiling.commitment, envelope: Buffer.from(ceiling.envelope) },
     });
     if (call.result.isErr()) {
       const { message } = call.result.unwrapErr();

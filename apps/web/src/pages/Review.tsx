@@ -1,9 +1,12 @@
 import {
+  AwardError,
   awardEnds,
   companyId,
+  fitsCeiling,
   formatUsdc,
   lowestBids,
   openBids,
+  readCeiling,
   readDecision,
   rulingEnds,
   type AwardStage,
@@ -22,6 +25,7 @@ import { namesOf } from "../ui/names.ts";
 import { explain } from "../ui/problems.ts";
 import { Stages } from "../ui/Stages.tsx";
 import { useLoad } from "../ui/useLoad.ts";
+import { CancelRfq } from "./CancelRfq.tsx";
 import { Payment } from "./Settlement.tsx";
 
 const STAGES: Record<AwardStage, string> = {
@@ -29,6 +33,7 @@ const STAGES: Record<AwardStage, string> = {
   sending: "Sending to Stellar",
   confirming: "Waiting for Stellar to confirm",
 };
+const NONE_FITS: Record<AwardStage, string> = { ...STAGES, proving: "Proving that no quote is within your maximum, without showing any amount" };
 const CLOSING: Record<"sending" | "confirming", string> = {
   sending: "Sending to Stellar",
   confirming: "Waiting for Stellar to confirm",
@@ -55,21 +60,27 @@ export function Review({ keys, rfq, bids, onDecided }: Props) {
       // The network forgets it after about 7 days; then the page says less
       readDecision(network, rfq).catch(() => null),
     ]);
-    const opened = await openBids(network, rfq, readable, approved, keys.encryptionSeed);
-    return { opened, decision, name: namesOf(names) };
+    const [opened, ceiling] = await Promise.all([
+      openBids(network, rfq, readable, approved, keys.encryptionSeed),
+      isBuyer ? readCeiling(network, reader, rfq, keys.encryptionSeed) : null,
+    ]);
+    return { opened, ceiling, decision, name: namesOf(names) };
   }, [rfq, bids, keys, company, isBuyer]);
   const [review, reload] = useLoad(load);
   const [transaction, setTransaction] = useState<string | null>(null);
 
   if (isBuyer && rfq.phase === "open") {
     return (
-      <div className="notice">
-        <p>
-          You are the buyer. The quotes open after {rfq.closesAt.toLocaleString("en-US")}. Then you see the prices here,
-          and have until {awardEnds(rfq).toLocaleString("en-US")} to award the RFQ and until{" "}
-          {rulingEnds(rfq).toLocaleString("en-US")} to pay the winner.
-        </p>
-      </div>
+      <>
+        <div className="notice">
+          <p>
+            You are the buyer. The quotes open after {rfq.closesAt.toLocaleString("en-US")}. Then you see the prices here,
+            and have until {awardEnds(rfq).toLocaleString("en-US")} to award the RFQ and until{" "}
+            {rulingEnds(rfq).toLocaleString("en-US")} to pay the winner.
+          </p>
+        </div>
+        <CancelRfq keys={keys} rfq={rfq} onDone={onDecided} />
+      </>
     );
   }
   if (review.state === "failed") {
@@ -84,22 +95,25 @@ export function Review({ keys, rfq, bids, onDecided }: Props) {
   }
   if (review.state === "loading") return rfq.drandSignature ? <p className="pending">Opening the quotes…</p> : null;
   if (!review.value) return null;
-  const { opened, decision, name } = review.value;
+  const { opened, ceiling, decision, name } = review.value;
   const own = opened[0];
   if (!isBuyer) return own ? <OwnBid keys={keys} bid={own} bond={bids.find(({ supplier }) => supplier === company)?.bond} decision={decision} rfq={rfq} /> : null;
 
   const lowest = lowestBids(opened);
+  const fits = fitsCeiling(opened, ceiling);
   const rejected = bids.filter(({ supplier, bond }) => bond === "Held" && decision?.invalid.includes(supplier));
   const winning = opened.find(({ supplier }) => supplier === rfq.winner);
-  const label = ({ supplier, standing }: OpenedBid) => {
+  const label = ({ supplier, standing, secret }: OpenedBid) => {
     if (rfq.winner === supplier) return "Winner";
     if (standing === "invalid") return "Invalid";
     if (standing === "removed") return "No longer approved";
+    if (ceiling && secret && secret.price > ceiling.amount) return "Over your maximum";
     return lowest.includes(supplier) ? "Lowest price" : "Valid";
   };
   return (
     <>
       <h2>Quotes you received</h2>
+      {ceiling && <p>Your maximum budget: <span className="data">{formatUsdc(ceiling.amount)} USDC</span></p>}
       {opened.length === 0 ? (
         <p>No quotes were submitted.</p>
       ) : (
@@ -128,6 +142,7 @@ export function Review({ keys, rfq, bids, onDecided }: Props) {
           rfq={rfq}
           opened={opened}
           lowest={lowest}
+          fits={fits}
           name={name}
           onDecided={(sent) => {
             setTransaction(sent);
@@ -147,7 +162,7 @@ export function Review({ keys, rfq, bids, onDecided }: Props) {
       )}
       {transaction !== null && rfq.phase !== "closed" && (
         <p>
-          {rfq.winner ? "Awarded." : "Closed without award."}{" "}
+          {rfq.winner ? "Awarded." : rfq.phase === "cancelled" ? "Cancelled." : "Closed without award."}{" "}
           {transaction && (
             <a href={transactionUrl(transaction)} target="_blank" rel="noreferrer">
               View transaction
@@ -201,7 +216,9 @@ function OwnBid({ keys, bid, bond, decision, rfq }: OwnBidProps) {
           : "Another supplier won this RFQ."
         : rfq.phase === "closed"
           ? "The buyer has not awarded the RFQ yet."
-          : "";
+          : decision?.outcome === "void" && rfq.hasCeiling && valid
+            ? "Every valid quote was above the buyer's sealed maximum budget, so nobody won. The contract checked the proof."
+            : "";
   return (
     <div className="notice">
       <p>
@@ -220,12 +237,14 @@ interface AwardProps {
   rfq: RfqView;
   opened: OpenedBid[];
   lowest: string[];
+  /** Whether the lowest price is within the buyer's maximum. */
+  fits: boolean;
   name: (id: string) => string;
   /** With the transaction, empty when only its result was found, or null after a failure. */
   onDecided: (transaction: string | null) => void;
 }
 
-function Award({ keys, rfq, opened, lowest, name, onDecided }: AwardProps) {
+function Award({ keys, rfq, opened, lowest, fits, name, onDecided }: AwardProps) {
   const { pool } = usePool();
   const [winner, setWinner] = useState(lowest.length === 1 ? (lowest[0] ?? "") : "");
   const [stage, setStage] = useState<AwardStage | null>(null);
@@ -263,10 +282,12 @@ function Award({ keys, rfq, opened, lowest, name, onDecided }: AwardProps) {
     action = (
       <p>
         The 7 days to award this RFQ ended on {ends.toLocaleString("en-US")}. It ends without a winner
-        {price === undefined ? "." : ", and its audit says FRAUD DETECTED because it had a valid quote."}
+        {!fits ? "." : ", and its audit says FRAUD DETECTED because it had a valid quote you could award."}
       </p>
     );
   } else if (price === undefined) {
+    // Nothing to prove without a valid quote; if one turns up meanwhile, the person has to look again
+    const prove = pool.state === "ready" ? pool.wallet.proveAward : () => Promise.reject(new AwardError("bids-changed"));
     action = (
       <>
         <p>There is no valid quote, so this RFQ can only end without a winner.</p>
@@ -277,7 +298,7 @@ function Award({ keys, rfq, opened, lowest, name, onDecided }: AwardProps) {
           <button
             type="button"
             className="button button--primary"
-            onClick={() => void decide(() => awarder.closeWithoutAward(keys, rfq.id, setStage), "sending")}
+            onClick={() => void decide(() => awarder.closeWithoutAward(keys, rfq.id, prove, setStage), "sending")}
           >
             Close without award
           </button>
@@ -293,6 +314,28 @@ function Award({ keys, rfq, opened, lowest, name, onDecided }: AwardProps) {
           The award is proven with your private balance open. <Link to="/wallet">See why it is not</Link>
         </p>
       );
+  } else if (!fits) {
+    const { wallet } = pool;
+    action = (
+      <>
+        <p>
+          Every valid quote is above your maximum budget, so this RFQ can only end without a winner. The contract checks a
+          proof of it that shows no price. This does not count against you.
+        </p>
+        {marks}
+        {stage ? (
+          <Stages labels={NONE_FITS} now={stage} />
+        ) : (
+          <button
+            type="button"
+            className="button button--primary"
+            onClick={() => void decide(() => awarder.closeWithoutAward(keys, rfq.id, wallet.proveAward, setStage), "proving")}
+          >
+            Close without award
+          </button>
+        )}
+      </>
+    );
   } else {
     const { wallet } = pool;
     action = (
@@ -351,6 +394,7 @@ function Award({ keys, rfq, opened, lowest, name, onDecided }: AwardProps) {
       <p className="problem" role="alert">
         {problem}
       </p>
+      {fits && !stage && new Date() < ends && <CancelRfq keys={keys} rfq={rfq} onDone={() => { onDecided(null); }} />}
     </section>
   );
 }
