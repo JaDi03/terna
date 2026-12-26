@@ -73,7 +73,8 @@ const POOL: Record<PoolProblem, string> = {
 const WITHDRAW: Record<WithdrawProblem, string> = {
   "bad-address": "That is not a Stellar account address. It starts with G and has 56 characters.",
   "cannot-receive": "That account does not exist on Stellar or does not accept USDC yet. No money moved.",
-  refused: "The private pool did not accept the withdrawal. No money moved. Try again.",
+  "own-address": "That is your own deposit address. Write the address where you want the money.",
+  refused: "Stellar did not accept the withdrawal. No money moved. Try again.",
   unconfirmed: "Stellar has not confirmed the withdrawal yet. Reload this page in two minutes, before you try again.",
 };
 

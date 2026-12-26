@@ -8,7 +8,7 @@ import type { TernaServer } from "./server.ts";
 const VALID_LEDGERS = 24;
 const LOOK_MS = 1000;
 /** Ledgers to let pass after a signature ran out: the next question may go to a node a little behind. */
-const LATE_LEDGERS = 3;
+export const LATE_LEDGERS = 3;
 /** Twice what a signature lasts: a network silent for this long is not going to say. */
 const GIVE_UP_MS = 4 * 60_000;
 const CONTRACT_ERROR = /Error\(Contract, #(\d+)\)/;
@@ -118,12 +118,14 @@ export class ContractCaller {
     return (await this.rpc.getTransaction(hash)).status === rpc.Api.GetTransactionStatus.FAILED;
   }
 
+  /** `onSigned` runs right before the call is sent, with the last ledger that takes it. */
   async call(
     contract: string,
     method: string,
     args: xdr.ScVal[],
     signer: Keypair,
     onStage: (stage: CallStage) => void,
+    onSigned?: (validUntil: number) => void,
   ): Promise<CallResult> {
     // The relay picks the real source account, so the simulation runs from an empty one
     const nobody = new Account(StrKey.encodeEd25519PublicKey(Buffer.alloc(32)), "0");
@@ -141,6 +143,7 @@ export class ContractCaller {
     const entries = simulation.result?.auth ?? [];
     const signed = await signCall(operation.func, entries, signer, simulation.latestLedger, this.#network.passphrase);
 
+    onSigned?.(signed.validUntil);
     onStage("sending");
     const sent = await this.#server.relay(signed.func.toXdr("base64"), signed.auth);
     if (sent.status === "refused") return { status: "refused", code: null };

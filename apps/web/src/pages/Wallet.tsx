@@ -7,9 +7,9 @@ import {
   type CallStage,
   type CompanyKeys,
 } from "@terna/client";
-import { useCallback, useState, useSyncExternalStore, type SyntheticEvent } from "react";
+import { useCallback, useState, type SyntheticEvent } from "react";
 import { Link } from "react-router";
-import { caller, network, server, transactionUrl, withdrawals } from "../chain.ts";
+import { caller, network, server, transactionUrl } from "../chain.ts";
 import { hasSavedRecovery } from "../session/recovery.ts";
 import { usePool, type PoolState } from "../session/pool.ts";
 import { useSession } from "../session/session.ts";
@@ -54,7 +54,6 @@ function Funds({ keys, name, recoveryKey }: { keys: CompanyKeys; name: string | 
   const address = keys.account.publicKey();
   const load = useCallback(() => usdcBalance(caller, network, address), [address]);
   const [available, reload] = useLoad(load);
-  const withdrawal = useSyncExternalStore(withdrawals.subscribe, () => withdrawals.of(company));
 
   return (
     <section className="page">
@@ -85,12 +84,12 @@ function Funds({ keys, name, recoveryKey }: { keys: CompanyKeys; name: string | 
           <dl className="facts facts--long">
             <Fact label="Deposit address">
               {address}
-              <small>Only to add funds. Your purchases and quotes never use it.</small>
+              <small>To receive USDC. Your purchases and quotes never use it.</small>
               <CopyButton text={address} label="Copy address" otherwise="Select it and copy it by hand." />
             </Fact>
             <Fact label="Not private yet">
               {formatUsdc(available.value)} USDC
-              <small>Received at your deposit address. Your private balance does not include it yet.</small>
+              <small>Received at your deposit address. Deposit it to make it private, or withdraw it as it is.</small>
             </Fact>
           </dl>
           <p className="lead">
@@ -110,16 +109,15 @@ function Funds({ keys, name, recoveryKey }: { keys: CompanyKeys; name: string | 
           )}
         </>
       )}
-      {pool.state === "ready" && (pool.balance > 0n || withdrawal) && (
-        <Withdraw
-          keys={keys}
-          pool={pool}
-          onDone={async () => {
-            reload();
-            await refresh();
-          }}
-        />
-      )}
+      <Withdraw
+        keys={keys}
+        pool={pool}
+        account={available}
+        onDone={async () => {
+          reload();
+          await refresh();
+        }}
+      />
       {saved && <RecoveryKeyAgain company={company} name={name} recoveryKey={recoveryKey} />}
     </section>
   );

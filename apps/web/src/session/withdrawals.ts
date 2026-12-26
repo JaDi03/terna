@@ -1,7 +1,11 @@
 import type { WithdrawStage } from "@terna/client";
 
+/** Where the money comes from: the private balance, or the deposit address as it is. */
+export type WithdrawSource = "private" | "deposit-address";
+
 /** A withdrawal of one company and how it goes. */
 export interface Withdrawal {
+  from: WithdrawSource;
   amount: bigint;
   recipient: string;
   /** Null once it ended. */
@@ -31,13 +35,13 @@ export class Withdrawals {
   /** Does nothing while another withdrawal of this company is under way. */
   async start(
     company: string,
-    order: Pick<Withdrawal, "amount" | "recipient">,
+    order: Pick<Withdrawal, "from" | "amount" | "recipient">,
     send: (onStage: (stage: WithdrawStage) => void) => Promise<string | null>,
   ): Promise<void> {
     if (this.of(company)?.stage) return;
-    const { amount, recipient } = order;
+    const { from, amount, recipient } = order;
     const show = (now: Pick<Withdrawal, "stage"> & Partial<Withdrawal>) => {
-      this.#set(company, { amount, recipient, transaction: null, error: null, ...now });
+      this.#set(company, { from, amount, recipient, transaction: null, error: null, ...now });
     };
     show({ stage: "proving" });
     try {

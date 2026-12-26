@@ -7,7 +7,8 @@ The short version is in the [README](../README.md). This page has the detail, an
 - **Anyone** sees the RFQs on the Testnet contract, and what the public can know of each one. A signed-in company sees
   first those it created or is invited to.
 - **A company** signs in with a passkey, moves USDC to a private balance and withdraws it to any Stellar account that
-  accepts USDC.
+  accepts USDC. What is still at its deposit address can also be sent from there, in public, without going through the
+  private balance.
 - **A buyer** creates RFQs. After the deadline it opens the quotes, awards the RFQ with a zero-knowledge proof and pays
   the winner in private.
 - **A supplier** sends a sealed quote with a security deposit, and takes the deposit back once the RFQ is decided.

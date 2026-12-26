@@ -44,6 +44,7 @@ const store = new Store(`${dataDir}/terna.db`);
 const app = createApp({
   contract: testnet.rfqContract,
   pool: testnet.poolContract,
+  usdc: testnet.usdcContract,
   passphrase: testnet.passphrase,
   store,
   limits: new DailyLimits(),

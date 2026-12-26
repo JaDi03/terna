@@ -7,6 +7,7 @@ const RFQ_CALLS = new Set(["create_rfq", "submit_bid", "award", "declare_void", 
 export interface Contracts {
   rfq: string;
   pool: string;
+  usdc: string;
   passphrase: string;
 }
 
@@ -19,6 +20,13 @@ function isPoolMove(method: string, args: xdr.ScVal[]): boolean {
   const { ext_amount: amount, recipient } = scValToNative(args[1]) as { ext_amount?: unknown; recipient?: unknown };
   if (typeof amount !== "bigint") return false;
   return amount >= 0n || (typeof recipient === "string" && StrKey.isValidEd25519PublicKey(recipient));
+}
+
+/** USDC an account sends to a person's account. In a contract it would get stuck. */
+function isSend(method: string, args: xdr.ScVal[]): boolean {
+  if (method !== "transfer" || !args[1]) return false;
+  const recipient = scValToNative(args[1]) as unknown;
+  return typeof recipient === "string" && StrKey.isValidEd25519PublicKey(recipient);
 }
 
 export interface Call {
@@ -45,6 +53,8 @@ export interface SignedCall {
   method: string;
   /** Moves money in the pool on its own, the most expensive call. */
   isPoolMove: boolean;
+  /** Sends USDC from one account to another, outside the pool. */
+  isSend: boolean;
   /** The RFQ it is about, when it names one. */
   rfq: number | null;
 }
@@ -71,7 +81,9 @@ export function signedCall(call: Call, contracts: Contracts, ledger: number): Si
     const target = Address.fromScAddress(contractAddress).toString();
     const method = new TextDecoder().decode(functionName.bytes);
     const allowed =
-      (target === contracts.rfq && RFQ_CALLS.has(method)) || (target === contracts.pool && isPoolMove(method, args));
+      (target === contracts.rfq && RFQ_CALLS.has(method)) ||
+      (target === contracts.pool && isPoolMove(method, args)) ||
+      (target === contracts.usdc && isSend(method, args));
     if (!allowed) return null;
     const [entry, ...others] = call.auth.map((auth) => xdr.SorobanAuthorizationEntry.fromXdr(auth, "base64"));
     if (!entry || others.length > 0) return null;
@@ -84,6 +96,7 @@ export function signedCall(call: Call, contracts: Contracts, ledger: number): Si
       id: `${address}/${String(nonce)}`,
       method,
       isPoolMove: target === contracts.pool,
+      isSend: target === contracts.usdc,
       rfq: first?.type === "scvU64" ? Number(scValToNative(first)) : null,
     };
   } catch {
