@@ -10,7 +10,8 @@ import { Store } from "../src/store.ts";
 
 const CONTRACT = "CAHJCILDR2NEJI7VSNCF7EPVTHAIEPQQMGGVL3JTYZZPREBGAYFACWIU";
 const POOL = "CCAB677NHZ74IVNN4TOQPQDSAO4QEA5G35XEHRNNZA2EXR7AGXNBP5TM";
-const OTHER_CONTRACT = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+const USDC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+const OTHER_CONTRACT = "CBUL2JGJDHWJU4LDZWM5TVR65QC75TYIKFF47UXZ2V5CDEBEIKTEMLZT";
 const PASSPHRASE = "Test SDF Network ; September 2015";
 const LEDGER = 1000;
 const RFQ_WITH_BIDS = 7;
@@ -39,6 +40,7 @@ beforeEach(() => {
   app = createApp({
     contract: CONTRACT,
     pool: POOL,
+    usdc: USDC,
     passphrase: PASSPHRASE,
     latestLedger: () => Promise.resolve(LEDGER),
     hasBids: (rfq) => Promise.resolve(rfq === RFQ_WITH_BIDS),
@@ -203,6 +205,37 @@ describe("relay", () => {
     expect(new Set(lanes)).toEqual(new Set(["start"]));
     expect((await post("/api/relay", await move())).status).toBe(429);
     expect((await post("/api/relay", await call(Keypair.random()))).status).toBe(200);
+  });
+
+  const send = (signer: Keypair, to = Keypair.random().publicKey(), contract = USDC, method = "transfer") =>
+    call(signer, contract, method, [
+      Address.fromString(signer.publicKey()).toScVal(),
+      Address.fromString(to).toScVal(),
+      nativeToScVal(5n, { type: "i128" }),
+    ]);
+
+  it("pays for USDC sent to a person's account, never to a contract, where it would get stuck", async () => {
+    const account = Keypair.random();
+    expect((await post("/api/relay", await send(account))).status).toBe(200);
+    for (const contract of [POOL, CONTRACT, USDC]) expect((await post("/api/relay", await send(account, contract))).status).toBe(403);
+    expect((await post("/api/relay", await send(account, undefined, OTHER_CONTRACT))).status).toBe(403);
+    for (const method of ["approve", "burn", "transfer_from"]) {
+      expect((await post("/api/relay", await send(account, undefined, USDC, method))).status).toBe(403);
+    }
+    expect((await post("/api/relay", await call(account, USDC, "transfer", []))).status).toBe(403);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("never lets strangers who send USDC use up the calls of purchases under way", async () => {
+    const [stranger, supplier] = [Keypair.random(), Keypair.random()];
+    await post("/api/relay", await send(stranger));
+    expect(lanes).toEqual(["start"]);
+    for (let i = 1; i < 20; i++) expect((await post("/api/relay", await send(stranger))).status).toBe(200);
+    expect((await post("/api/relay", await send(stranger))).status).toBe(429);
+    approved = [hex(identity.rawPublicKey())];
+    expect((await post("/api/accounts", accountRequest(supplier.publicKey()))).status).toBe(200);
+    expect((await post("/api/relay", await send(supplier))).status).toBe(200);
+    expect(lanes.at(-1)).toBe("follow");
   });
 
   it("pays for nothing else", async () => {
@@ -498,6 +531,7 @@ it("says nothing about its insides when a dependency fails", async () => {
   app = createApp({
     contract: CONTRACT,
     pool: POOL,
+    usdc: USDC,
     passphrase: PASSPHRASE,
     latestLedger: () => Promise.resolve(LEDGER),
     hasBids: (rfq) => Promise.resolve(rfq === RFQ_WITH_BIDS),

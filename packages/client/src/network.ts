@@ -15,6 +15,8 @@ export interface Network {
   /** The pool SDK's own description of the deployment. */
   poolDeployment: object;
   usdc: { code: string; issuer: string };
+  /** The contract that moves that USDC between accounts. */
+  usdcContract: string;
   /** The auditor's public keys: the one that signs its rulings and the one bids are sealed to. */
   auditorIdentity: string;
   auditorEncryptionKey: string;
@@ -38,6 +40,7 @@ export const testnet: Network = {
   awardVerifier: rfqDeployment.config.award_verifier,
   poolDeployment,
   usdc,
+  usdcContract: rfqDeployment.config.token,
   auditorIdentity: rfqDeployment.config.auditor_identity,
   auditorEncryptionKey: rfqDeployment.config.auditor_enc_pk,
   minAmount: BigInt(rfqDeployment.config.min_amount),

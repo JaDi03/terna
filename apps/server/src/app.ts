@@ -15,6 +15,8 @@ import type { Store } from "./store.ts";
 export interface Services {
   contract: string;
   pool: string;
+  /** The contract that moves USDC between accounts. */
+  usdc: string;
   passphrase: string;
   store: Store;
   limits: DailyLimits;
@@ -79,7 +81,7 @@ function isEventRequest(request: string): boolean {
 }
 
 export function createApp(services: Services): Hono {
-  const { contract, pool, passphrase, store, limits, sponsor, relay, auditorIdentity, approvedSuppliers, latestLedger, hasBids, clientAddress, history } = services;
+  const { contract, pool, usdc, passphrase, store, limits, sponsor, relay, auditorIdentity, approvedSuppliers, latestLedger, hasBids, clientAddress, history } = services;
   const app = new Hono();
   const small = bodyLimit({ maxSize: 2 * 1024 });
   const invalid = (c: Context) => c.json({ error: "invalid" }, 400);
@@ -89,9 +91,9 @@ export function createApp(services: Services): Hono {
   /** Accounts of approved suppliers, and of buyers with bids. Not whose they are, and only until a restart. */
   const parties = new Set<string>();
   /** Bids need an approved supplier. What works without one, anybody can do as often as they like. */
-  const laneOf = async ({ account, method, isPoolMove, rfq }: SignedCall): Promise<Lane> => {
+  const laneOf = async ({ account, method, isPoolMove, isSend, rfq }: SignedCall): Promise<Lane> => {
     if (method === "create_rfq") return "start";
-    if (isPoolMove) return parties.has(account) ? "follow" : "start";
+    if (isPoolMove || isSend) return parties.has(account) ? "follow" : "start";
     if (method === "declare_void" || method === "cancel") return rfq !== null && (await hasBids(rfq).catch(() => false)) ? "follow" : "start";
     return "follow";
   };
@@ -142,7 +144,7 @@ export function createApp(services: Services): Hono {
     const call = { func: body.func, auth: body.auth };
     // A signature that ran out is refused by the contract anyway: without the ledger, only the limits see it
     const ledger = await latestLedger().catch(() => 0);
-    const signed = signedCall(call, { rfq: contract, pool, passphrase }, ledger);
+    const signed = signedCall(call, { rfq: contract, pool, usdc, passphrase }, ledger);
     if (!signed) return forbidden(c);
     const caps = PER_DAY.relay;
     const client = clientAddress(c);

@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { Withdrawals } from "../src/session/withdrawals.ts";
 
-const order = { amount: 10n, recipient: "G" };
+const order = { from: "private", amount: 10n, recipient: "G" } as const;
 
 it("keeps one withdrawal at a time for a company, whatever page asks for it", async () => {
   const withdrawals = new Withdrawals();

@@ -286,6 +286,14 @@ h3 {
   border: 0;
 }
 
+h2 + .choices {
+  margin-top: 24px;
+}
+
+.choices legend {
+  padding: 0;
+}
+
 .choice {
   display: flex;
   align-items: center;
