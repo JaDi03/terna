@@ -17,10 +17,10 @@ export interface CompanyKeys {
   /** Encrypts the local copy of the private balance. */
   storageKey: Uint8Array<ArrayBuffer>;
   /**
-   * Throwaway account that acts in one RFQ or one withdrawal. The contract shows whose it is in an RFQ, but nothing
-   * links it with the account that deposits, nor a withdrawal with anyone.
+   * Throwaway account that acts in one RFQ, one withdrawal or one join of notes. The contract shows whose it is in
+   * an RFQ, but nothing links it with the account that deposits, nor a withdrawal or a join with anyone.
    */
-  throwawayAccount(purpose: "buy" | "bid" | "withdraw", context: string): Promise<Keypair>;
+  throwawayAccount(purpose: "buy" | "bid" | "withdraw" | "join", context: string): Promise<Keypair>;
 }
 
 /**

@@ -22,7 +22,7 @@ export { openRequest, type RequestDocument } from "./request-document.ts";
 export { ceilingCommitment, noteCommitment, randomElement } from "./poseidon2.ts";
 export { RfqReader, type BidView, type Phase, type RfqView } from "./rfq.ts";
 export { canTakeDeposit, rulingEnds, SettleError, Settler, type SettleProblem, type SettleStage } from "./settle.ts";
-export { depositToPool, joinNotes, noteInPool, notesToJoin, notesToPay, notesToSpend, PoolError, usdcBalance, type EarlierProof, type Note, type Payment, type PoolProblem, type PoolProof, type PoolWallet, type SpendingProof } from "./private-pool.ts";
+export { depositToPool, joinNotes, noteInPool, notesToJoin, notesToPay, notesToSpend, notesToTidy, PoolError, tidyNotes, usdcBalance, type EarlierProof, type JoinProof, type Note, type Payment, type PoolProblem, type PoolProof, type PoolWallet, type SpendingProof } from "./private-pool.ts";
 export { askOne, WitnessError } from "./nodes.ts";
 export { connect, liveNode } from "./rpc-server.ts";
 export { WithdrawError, Withdrawer, type WithdrawProblem, type WithdrawRisk, type WithdrawStage } from "./withdraw.ts";

@@ -227,7 +227,7 @@ export function createApp(services: Services): Hono {
     return HEX_32.test(supplier) ? c.json({ strays: store.strays(supplier, STRAY_LIST) }) : invalid(c);
   });
 
-  // Anyone can ask to be a supplier, so the approved ones go first: the list always has room for them
+  // Anyone can ask to be a supplier: the list always has room for the approved ones
   app.get("/api/suppliers", async (c) => c.json({ suppliers: store.suppliers(SUPPLIER_LIST, await approvedSuppliers()) }));
 
   // What the contract said, for when the public RPC has forgotten it. `after` is the id of the last event read

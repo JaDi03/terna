@@ -27,7 +27,7 @@ let steps: string[];
 let signers: string[];
 const spent = vi.fn<() => Promise<boolean>>();
 const proveJoin = vi.fn<PoolWallet["proveJoin"]>();
-const joinOnce = { ...proof, spent: () => Promise.resolve(true) };
+const joinOnce = { ...proof, notes: ["a", "b"], spent: () => Promise.resolve(true) };
 
 const nodeOf = (at: 0 | 1, alone: RfqReader[] = []) =>
   ({
@@ -42,6 +42,7 @@ const wallet = {
   noteKey: 1001n,
   noteEncryptionKey: new Uint8Array(1216).fill(7),
   proveJoin,
+  alone: (move: () => Promise<unknown>) => move(),
   proveSpend: () => Promise.resolve({ ...proof, spent }),
 } as unknown as PoolWallet;
 const call = (_contract: string, method: string, args: xdr.ScVal[], signer: Keypair): Promise<CallResult> => {
@@ -87,11 +88,12 @@ beforeEach(async () => {
 });
 
 // The envelope is sealed with the real drand network; chain, pool and server are stand-ins
-it("joins small notes from the supplier's account of this RFQ, once Terna keeps its reserve", async () => {
+it("joins small notes from an account of their own, once Terna keeps its reserve", async () => {
   proveJoin.mockResolvedValueOnce(joinOnce);
   expect(await submit()).toBe("tx");
-  expect(steps).toEqual(["openAccount", "transact", "submit_bid"]);
-  expect(new Set(signers)).toEqual(new Set([(await supplier.throwawayAccount("bid", "9")).publicKey()]));
+  expect(steps).toEqual(["openAccount", "openAccount", "transact", "submit_bid"]);
+  const [join, rfq] = await Promise.all([supplier.throwawayAccount("join", "a,b"), supplier.throwawayAccount("bid", "9")]);
+  expect(signers).toEqual([join.publicKey(), join.publicKey(), rfq.publicKey()]);
 });
 
 it("refuses a price or a key that would make the bid invalid, before anything leaves", async () => {

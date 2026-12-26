@@ -6,6 +6,7 @@ import {
   notesToJoin,
   notesToPay,
   notesToSpend,
+  notesToTidy,
   PoolError,
   randomElement,
   type AwardProver,
@@ -235,10 +236,17 @@ export async function openPool(keys: CompanyKeys, network: Network, load: () => 
   /** Whether this company's notes, read from one node, show the one that a proof creates. */
   const shows = async (created: Payment) => (await freshNotes()).some(({ id }) => BigInt(id) === commitmentOf(created));
   const totalOf = (notes: Note[]) => notes.reduce((sum, note) => sum + note.amount, 0n);
+  let last: Promise<unknown> = Promise.resolve();
 
   return {
     noteKey,
     noteEncryptionKey: bytesOf(publicKeys.encryptionPublicKey),
+    alone: (move) => {
+      // The next one waits for this one to end, well or badly
+      const next = last.then(move);
+      last = next.catch(() => undefined);
+      return next;
+    },
     sync,
     prepare: () => client.prepareProvers(),
     proveAward: async (inputs) => {
@@ -271,11 +279,12 @@ export async function openPool(keys: CompanyKeys, network: Network, load: () => 
       return prove(network.poolContract, 0n, notes, payment, change, noticeKey);
     },
     proveJoin: async (amount) => {
-      const notes = notesToJoin(await freshNotes(), amount);
+      const all = await freshNotes();
+      const notes = amount === undefined ? notesToTidy(all, network.minAmount) : notesToJoin(all, amount);
       if (!notes) return null;
       const joined = own(totalOf(notes));
       const proof = await prove(network.poolContract, 0n, notes, joined);
-      return { ...proof, spent: () => shows(joined) };
+      return { ...proof, notes: notes.map((note) => note.id), spent: () => shows(joined) };
     },
     addNote: async (amount, blinding) => {
       const add = () => pool.importNote(amount, bigEndianHex(blinding));

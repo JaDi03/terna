@@ -2,7 +2,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import type { CallStage, ContractCaller } from "./contract-call.ts";
 import { companyId, type CompanyKeys } from "./keys.ts";
 import type { Network } from "./network.ts";
-import { callPool, joinNotes, notesToJoin, notesToSpend, usdcBalance, type PoolWallet, type SpendingProof } from "./private-pool.ts";
+import { callPool, joinNotes, notesToSpend, usdcBalance, type PoolWallet, type SpendingProof } from "./private-pool.ts";
 import type { TernaServer } from "./server.ts";
 
 export type WithdrawStage = "proving" | CallStage;
@@ -58,7 +58,17 @@ export class Withdrawer {
    * Sends `amount` to `recipient`. Returns its transaction, or null if only its notes were found spent.
    * Asked again after an unconfirmed try, it looks at that one first, so the money does not leave twice.
    */
-  async withdraw(
+  withdraw(
+    keys: CompanyKeys,
+    wallet: PoolWallet,
+    recipient: string,
+    amount: bigint,
+    onStage: (stage: WithdrawStage) => void,
+  ): Promise<string | null> {
+    return wallet.alone(() => this.#withdraw(keys, wallet, recipient, amount, onStage));
+  }
+
+  async #withdraw(
     keys: CompanyKeys,
     wallet: PoolWallet,
     recipient: string,
@@ -76,13 +86,12 @@ export class Withdrawer {
 
     onStage("proving");
     await this.review(keys, wallet, recipient, amount);
-    const notes = await wallet.notes();
-    // Named after a note the first transaction spends, so no two withdrawals share an account
-    const first = (notesToJoin(notes, amount) ?? notesToSpend(notes, amount))[0];
+    await joinNotes(this.#caller, this.#network, this.#server, keys, wallet, amount);
+    // Named after a note it spends, so no two withdrawals share an account
+    const first = notesToSpend(await wallet.notes(), amount)[0];
     if (!first) throw new WithdrawError("refused");
     const account = await keys.throwawayAccount("withdraw", first.id);
     await this.#server.openAccount(keys, account);
-    await joinNotes(this.#caller, this.#network, account, wallet, amount);
 
     for (let attempt = 1; ; attempt++) {
       onStage("proving");

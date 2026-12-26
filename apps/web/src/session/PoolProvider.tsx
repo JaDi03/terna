@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { network, reader, settler } from "../chain.ts";
+import { tidyNotes } from "@terna/client";
+import { caller, network, reader, server, settler } from "../chain.ts";
 import { openPool } from "../pool/pool.ts";
 import { PoolSession } from "../pool/pool-session.ts";
 import { PoolContext, type PoolState } from "./pool.ts";
@@ -22,6 +23,7 @@ export function PoolProvider({ children }: { children: ReactNode }) {
         const { rfqs } = await reader.latest(RECENT_RFQS);
         await settler.collectPayments(session, wallet, rfqs);
       },
+      tidy: (wallet) => tidyNotes(caller, network, server, session, wallet),
       show: setPool,
     });
     open.current = current;

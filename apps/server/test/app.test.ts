@@ -349,9 +349,14 @@ describe("suppliers", () => {
     for (let i = 0; i < 600; i++) {
       store.addSupplier({ identity: i.toString(16).padStart(64, "0"), name: `Company ${String(i)}`, encryptionKey: "ab".repeat(32), signature: "00" });
     }
-    const list = (await (await app.request("/api/suppliers")).json()) as { suppliers: { name: string }[] };
+    const list = (await (await app.request("/api/suppliers")).json()) as { suppliers: { name: string; identity: string }[] };
     expect(list.suppliers).toHaveLength(500);
-    expect(list.suppliers.slice(0, 2).map(({ name }) => name)).toEqual(["Acme", "Company 599"]);
+    const names = list.suppliers.map(({ name }) => name);
+    expect(names).toEqual(expect.arrayContaining(["Acme", "Company 599"]));
+    expect(names).not.toContain("Company 0");
+    // Who asked first would help to tell whose deposit is whose
+    const ids = list.suppliers.map(({ identity }) => identity);
+    expect(ids).toEqual([...ids].sort());
   });
 
   it("refuses names people cannot read and forged requests", async () => {

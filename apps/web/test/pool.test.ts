@@ -13,10 +13,13 @@ let used: string[];
 let notes: Note[];
 /** Notes the pool was asked to create in the last proof. */
 let created: string[];
+/** Notes the last proof spent. */
+let spentIds: string[];
 const pool = {
   balance: () => Promise.resolve(5n),
   notes: () => Promise.resolve(notes),
-  proveForContract: ({ outputAmounts, outputBlindings }: { outputAmounts: bigint[]; outputBlindings: string[] }) => {
+  proveForContract: ({ inputNoteIds, outputAmounts, outputBlindings }: { inputNoteIds: string[]; outputAmounts: bigint[]; outputBlindings: string[] }) => {
+    spentIds = inputNoteIds;
     created = outputAmounts.map((amount, i) => noteCommitment(amount, 1n, BigInt(outputBlindings[i] ?? "")).toString());
     return Promise.resolve({ proofXdr: "", extDataXdr: "", outputCommitments: created });
   },
@@ -146,4 +149,25 @@ it("tells its own withdrawal from another one that spent the same notes", async 
   expect(await spent()).toBe(false);
   notes = [note("1", 10n, true), note(created[0] ?? "", 6n)];
   expect(await spent()).toBe(true);
+});
+
+it("spends no note in a deposit, so its public account never shows one that another account may show", async () => {
+  notes = [{ id: "1", amount: 100n, spent: false, pending: false }];
+  await (await open()).proveDeposit(5000n);
+  expect(spentIds).toEqual([]);
+});
+
+it("makes the movements of a balance wait for each other, even after one fails", async () => {
+  const wallet = await open();
+  const order: string[] = [];
+  const move = (name: string, fails = false) => async () => {
+    order.push(`${name} starts`);
+    await Promise.resolve();
+    order.push(`${name} ends`);
+    if (fails) throw new Error(name);
+    return name;
+  };
+  const [first, second] = await Promise.allSettled([wallet.alone(move("deposit", true)), wallet.alone(move("payment"))]);
+  expect([first.status, second.status]).toEqual(["rejected", "fulfilled"]);
+  expect(order).toEqual(["deposit starts", "deposit ends", "payment starts", "payment ends"]);
 });

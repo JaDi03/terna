@@ -12,14 +12,15 @@ const prepare = vi.fn<OpenPool["prepare"]>();
 const close = vi.fn<OpenPool["close"]>();
 const wallet = { sync, prepare, close, balance: () => Promise.resolve(total) } as unknown as OpenPool;
 const collect = vi.fn<PoolSteps["collect"]>();
+const tidy = vi.fn<PoolSteps["tidy"]>();
 const session = (open: PoolSteps["open"] = () => Promise.resolve(wallet)) =>
-  new PoolSession({ open, collect, show: (state) => shown.push(state) });
+  new PoolSession({ open, collect, tidy, show: (state) => shown.push(state) });
 const states = () => shown.map((pool) => (pool.state === "ready" ? pool.balance : pool.state));
 
 beforeEach(() => {
   shown = [];
   total = 5n;
-  for (const step of [sync, prepare, close, collect]) step.mockReset().mockResolvedValue();
+  for (const step of [sync, prepare, close, collect, tidy]) step.mockReset().mockResolvedValue();
   vi.spyOn(console, "error").mockReturnValue();
 });
 
@@ -60,6 +61,16 @@ it("keeps the balance and gets proofs ready when looking for payments fails", as
   await session().start();
   expect(states()).toEqual(["opening", 5n, 5n]);
   expect(prepare).toHaveBeenCalledOnce();
+});
+
+it("joins the notes left over after opening and after each movement, and a failure there hides nothing", async () => {
+  tidy.mockRejectedValue(new Error("the network is down"));
+  const current = session();
+  await current.start();
+  expect(tidy).toHaveBeenCalledTimes(1);
+  expect(await current.refresh()).toBe(true);
+  expect(tidy).toHaveBeenCalledTimes(2);
+  expect(states()).toEqual(["opening", 5n, 5n, 5n]);
 });
 
 it("says why it could not open, and has nothing to refresh", async () => {

@@ -74,7 +74,7 @@ export class Store {
     return saved?.name === entry.name && saved.encryption_key === entry.encryptionKey;
   }
 
-  /** The `first` companies before the rest, and then the newest. */
+  /** The `first` companies and then the newest, up to `limit`. Listed by ID, which does not tell who asked when. */
   suppliers(limit: number, first: string[]): SupplierEntry[] {
     return this.#db
       .prepare("SELECT * FROM suppliers ORDER BY identity IN (SELECT value FROM json_each(?)) DESC, rowid DESC LIMIT ?")
@@ -84,7 +84,8 @@ export class Store {
         name: String(row.name),
         encryptionKey: String(row.encryption_key),
         signature: String(row.signature),
-      }));
+      }))
+      .sort((a, b) => (a.identity < b.identity ? -1 : 1));
   }
 
   putDocument(hash: string, body: Uint8Array): void {

@@ -9,6 +9,7 @@ import { askTwo, WitnessError } from "./nodes.ts";
 import { openBids } from "./open-bids.ts";
 import { joinNotes, PoolError, type Payment, type PoolProof, type PoolWallet } from "./private-pool.ts";
 import type { BidView, RfqReader, RfqView } from "./rfq.ts";
+import type { TernaServer } from "./server.ts";
 import { returnedNotes, type SignedStray } from "./stray.ts";
 import { agreedBids } from "./witness.ts";
 
@@ -57,8 +58,10 @@ export class Settler {
   readonly #network: Network;
   readonly #reader: RfqReader;
   readonly #caller: ContractCaller;
+  readonly #server: TernaServer;
 
-  constructor(network: Network, reader: RfqReader, caller: ContractCaller) {
+  constructor(network: Network, reader: RfqReader, caller: ContractCaller, server: TernaServer) {
+    this.#server = server;
     this.#network = network;
     this.#reader = reader;
     this.#caller = caller;
@@ -69,7 +72,7 @@ export class Settler {
    * money, so everything in it is settled before it is made. Returns its transaction, or null if only the payment
    * was found: on the RFQ, or in the pool when its proof got there without the contract.
    */
-  async pay(
+  pay(
     keys: CompanyKeys,
     wallet: PoolWallet,
     rfqId: number,
@@ -77,6 +80,16 @@ export class Settler {
     onStage: (stage: SettleStage) => void,
   ): Promise<string | null> {
     onStage("proving");
+    return wallet.alone(() => this.#pay(keys, wallet, rfqId, shown, onStage));
+  }
+
+  async #pay(
+    keys: CompanyKeys,
+    wallet: PoolWallet,
+    rfqId: number,
+    shown: { supplier: string; price: bigint },
+    onStage: (stage: SettleStage) => void,
+  ): Promise<string | null> {
     const { rfq, bids } = await agreedBids(this.#reader, rfqId);
     if (rfq.phase === "paid") return null;
     const { winner } = rfq;
@@ -89,7 +102,7 @@ export class Settler {
     if (winner !== shown.supplier || price !== shown.price) throw new WitnessError();
 
     const account = await keys.throwawayAccount("buy", rfq.requestHash);
-    await joinNotes(this.#caller, this.#network, account, wallet, price);
+    await joinNotes(this.#caller, this.#network, this.#server, keys, wallet, price);
     const payment: Payment = { amount: price, noteKey, blinding };
     const prove = () =>
       wallet.provePayment(payment, noteEncryptionKey).catch((error: unknown) => {
@@ -104,7 +117,7 @@ export class Settler {
   }
 
   /** Takes a bid deposit into this company's private balance. */
-  async takeDeposit(
+  takeDeposit(
     keys: CompanyKeys,
     wallet: PoolWallet,
     rfqId: number,
@@ -112,6 +125,16 @@ export class Settler {
     onStage: (stage: SettleStage) => void,
   ): Promise<string | null> {
     onStage("proving");
+    return wallet.alone(() => this.#takeDeposit(keys, wallet, rfqId, supplier, onStage));
+  }
+
+  async #takeDeposit(
+    keys: CompanyKeys,
+    wallet: PoolWallet,
+    rfqId: number,
+    supplier: string,
+    onStage: (stage: SettleStage) => void,
+  ): Promise<string | null> {
     const bidOf = async () => (await this.#reader.bids(rfqId)).find((bid) => bid.supplier === supplier);
     const [rfq, bid] = await Promise.all([this.#reader.rfq(rfqId), bidOf()]);
     const company = companyId(keys);
@@ -149,8 +172,10 @@ export class Settler {
       nativeToScVal(amount, { type: "i128" }),
       xdr.ScVal.scvBytes(signature),
     ];
-    return this.#send("return_stray", args, account, () => wallet.proveDeposit(amount), onStage, async () =>
-      (await returnedNotes(this.#network, companyId(keys))).has(changeNote),
+    return wallet.alone(() =>
+      this.#send("return_stray", args, account, () => wallet.proveDeposit(amount), onStage, async () =>
+        (await returnedNotes(this.#network, companyId(keys))).has(changeNote),
+      ),
     );
   }
 
