@@ -42,10 +42,11 @@ export async function readLapse(
   reader: Pick<RfqReader, "approvedSuppliers">,
   rfq: Pick<RfqView, "closesAt">,
   bids: Pick<BidView, "supplier">[],
+  ceiling: bigint | null = null,
 ): Promise<Lapse> {
   const now = await reader.approvedSuppliers();
   const approved = await Promise.all(
     bids.map(async ({ supplier }) => [supplier, await wasApproved(network, supplier, now.includes(supplier), rfq)] as const),
   );
-  return { approved: new Map(approved), ceiling: null };
+  return { approved: new Map(approved), ceiling };
 }

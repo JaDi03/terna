@@ -112,8 +112,8 @@ Open http://localhost:5173. Signing in needs a browser whose passkeys can keep a
 Chrome on Windows 10. To see that it works:
 
 1. Open **RFQs**. The list comes from the contract on Testnet, and the page says so when no RFQ has been created yet.
-2. Choose **Sign in**, then **Create a passkey**. The page shows your company's ID, which is the same every time you sign
-   in with that passkey.
+2. Choose **Sign in**, write your company's name, then choose **Create a passkey**. The page shows your company's ID, which
+   is the same every time you sign in with that passkey.
 3. Under it you see **Apply as a supplier**. It only appears when both the server and the contract answer.
 
 A new supplier has to be approved by the admin of the contract, and only the auditor can open an audit. To do both
@@ -123,8 +123,8 @@ yourself, [deploy your own contracts](docs/deploy.md).
 
 The whole purchase is built: create it, quote, open, award, pay, return the deposits and audit. The contracts are on
 Testnet, with their IDs in [`rfq.json`](deployments/testnet/rfq.json) and
-[`spp-deployments.json`](deployments/testnet/spp-deployments.json). The contract also takes a sealed maximum price, which
-the app does not offer yet. No purchase has been completed yet on the contract now on Testnet.
+[`spp-deployments.json`](deployments/testnet/spp-deployments.json). The buyer can also seal a maximum
+price that suppliers never see, or cancel the purchase.
 
 ## Limits
 

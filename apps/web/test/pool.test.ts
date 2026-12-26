@@ -4,6 +4,7 @@ import { openPool, type Sdk } from "../src/pool/pool.ts";
 
 // A stand-in for the pool SDK that, like the real one, opens a database only once at a time
 let isOpen: boolean;
+let opens: boolean[];
 let failing: string;
 const step = <T>(name: string, value: T) => (name === failing ? Promise.reject(new Error(`${name} is down`)) : Promise.resolve(value));
 const dispose = vi.fn();
@@ -31,7 +32,8 @@ const account = {
 const sdk = {
   default: () => Promise.resolve(),
   Storage: {
-    open: () => {
+    open: ({ createNew }: { createNew: boolean }) => {
+      opens.push(createNew);
       if (isOpen) return Promise.reject(new Error("Another tab has this database open"));
       isOpen = true;
       const close = () => {
@@ -47,6 +49,7 @@ const sdk = {
 const open = async () => openPool(await deriveCompanyKeys(new Uint8Array(32).fill(7)), testnet, () => Promise.resolve(sdk));
 
 beforeEach(() => {
+  opens = [];
   isOpen = false;
   failing = "";
   notes = [];
@@ -129,7 +132,12 @@ it("does not call a withdrawal unsent on the word of one node", async () => {
 
 it("says that Terna is open in another tab only when it is", async () => {
   await open();
+  // The waits between tries, without waiting
+  vi.stubGlobal("setTimeout", (run: () => void) => setImmediate(run));
+  opens = [];
   await expect(open()).rejects.toMatchObject({ problem: "in-use" });
+  // Each one waits two seconds in the SDK, and a busy database is never opened as a new one
+  expect(opens).toEqual([false, false, false]);
 });
 
 it("tells its own withdrawal from another one that spent the same notes", async () => {
@@ -170,4 +178,21 @@ it("makes the movements of a balance wait for each other, even after one fails",
   const [first, second] = await Promise.allSettled([wallet.alone(move("deposit", true)), wallet.alone(move("payment"))]);
   expect([first.status, second.status]).toEqual(["rejected", "fulfilled"]);
   expect(order).toEqual(["deposit starts", "deposit ends", "payment starts", "payment ends"]);
+});
+
+it("opens once the page before a reload lets go of the database", async () => {
+  const before = await open();
+  const after = open();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  await before.close();
+  await expect(after).resolves.toBeDefined();
+});
+
+it("frees the database although the client is still reading when the company signs out", async () => {
+  const wallet = await open();
+  dispose.mockImplementationOnce(() => {
+    throw new Error("still reading");
+  });
+  await expect(wallet.close()).rejects.toThrow("still reading");
+  await expect(open()).resolves.toBeDefined();
 });

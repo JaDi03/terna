@@ -1,4 +1,5 @@
 import { bidContext, closedRound, fitsNote, NOTE_ENCRYPTION_KEY_BYTES, openBid, type BidSecret } from "./bid-envelope.ts";
+import type { Ceiling } from "./ceiling.ts";
 import { isRoundSignature } from "./drand.ts";
 import type { Network } from "./network.ts";
 import type { BidView, RfqView } from "./rfq.ts";
@@ -62,6 +63,13 @@ export async function openBids(
       return { supplier, commitment, standing, secret: secret ?? null } as const;
     }),
   );
+}
+
+/** Whether the buyer can award: the lowest valid price is within its maximum, if it set one. */
+export function fitsCeiling(bids: OpenedBid[], ceiling: Ceiling | null): boolean {
+  const [winner] = lowestBids(bids);
+  const price = bids.find(({ supplier }) => supplier === winner)?.secret?.price;
+  return price !== undefined && (ceiling === null || price <= ceiling.amount);
 }
 
 /** Suppliers with the lowest valid price. More than one is a tie, which the buyer settles. */

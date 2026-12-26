@@ -5,6 +5,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { auditFromChain } from "../src/audit-report.ts";
 import { auditorEncryptionSeed } from "../src/auditor-key.ts";
 import { bidContext, sealBid } from "../src/bid-envelope.ts";
+import { sealCeiling, type SealedCeiling } from "../src/ceiling.ts";
 import * as drandModule from "../src/drand.ts";
 import * as events from "../src/events.ts";
 import { fromHex } from "../src/hex.ts";
@@ -60,9 +61,11 @@ describe("auditing an RFQ that ran out of time", { timeout: 20_000 }, () => {
   let rfq: RfqView;
   let bids: BidView[];
   let names: string[];
+  let sealed: SealedCeiling | null = null;
   const reader = {
     rfq: () => Promise.resolve(rfq),
     bids: () => Promise.resolve(bids),
+    ceiling: () => Promise.resolve(sealed),
     supplierName: () => Promise.resolve("Acme"),
     approvedSuppliers: () => Promise.resolve(names),
   };
@@ -123,6 +126,22 @@ describe("auditing an RFQ that ran out of time", { timeout: 20_000 }, () => {
     expect(verdict).toBe("pass");
     expect(files?.record).toContain('"verdict": "PASS"');
     expect(files?.record).toContain('"standing": "removed"');
+  });
+
+  it("does not call it fraud when no quote was within the maximum, and does not guess one it cannot open", async () => {
+    const viewSeed = await auditorEncryptionSeed(viewKey);
+    const readers = [rfq.buyerEncryptionKey, network.auditorEncryptionKey];
+    const set = async (amount: bigint) => {
+      sealed = await sealCeiling(amount, readers, network.rfqContract, rfq.requestHash, rfq.drandRound, viewSeed);
+    };
+    rfq = { ...rfq, hasCeiling: true };
+    await set(49_999_999n);
+    expect((await audit()).verdict).toBe("pass");
+    await set(50_000_000n);
+    expect((await audit()).findings).toEqual(["expired-with-valid-bids"]);
+    sealed = { ...(sealed as unknown as SealedCeiling), commitment: 1n };
+    expect((await audit()).verdict).toBe("incomplete");
+    rfq = { ...rfq, hasCeiling: false };
   });
 
   it("fails instead of passing when drand does not answer", async () => {

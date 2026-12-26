@@ -10,6 +10,15 @@ const ANSWER_MS = 3_000;
 /** When drand publishes a round. The contract locks the bids to one about 30 seconds after the deadline. */
 export const publishedAt = (round: bigint): Date => new Date(roundTime(defaultChainInfo, Number(round)));
 
+/** Seconds the contract leaves between the deadline and the round that opens the bids. */
+const LOCK_MARGIN_SECS = 30;
+
+/** The round the contract picks for a deadline: the first one published after its margin. */
+export const closingRound = (closesAt: Date): bigint => {
+  const { genesis_time: genesis, period } = defaultChainInfo;
+  return BigInt(Math.ceil((Math.floor(closesAt.getTime() / 1000) + LOCK_MARGIN_SECS - genesis) / period) + 1);
+};
+
 const CIPHERSUITE = "BLS_SIG_BLS12381G1_XMD:SHA-256_SSWU_RO_NUL_";
 
 /** Whether `signature` is really drand's for `round`, whoever it came from. */

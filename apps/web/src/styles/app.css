@@ -107,6 +107,8 @@ h3 {
 
 .topbar nav {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   gap: 24px;
 }
 
@@ -120,6 +122,14 @@ h3 {
 .topbar nav a:hover,
 .topbar nav a.active {
   text-decoration: underline;
+}
+
+.topbar nav .topbar__company {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  max-width: 24ch;
+  text-overflow: ellipsis;
 }
 
 .footer {

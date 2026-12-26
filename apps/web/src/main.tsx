@@ -14,6 +14,7 @@ import { NotFound } from "./pages/NotFound.tsx";
 import { RfqList } from "./pages/RfqList.tsx";
 import { RfqPublic } from "./pages/RfqPublic.tsx";
 import { Wallet } from "./pages/Wallet.tsx";
+import { AuditorProvider } from "./session/AuditorProvider.tsx";
 import { PoolProvider } from "./session/PoolProvider.tsx";
 import { SessionProvider } from "./session/SessionProvider.tsx";
 
@@ -25,19 +26,21 @@ createRoot(root).render(
     <BrowserRouter>
       <SessionProvider>
         <PoolProvider>
-          <Routes>
-            <Route element={<Layout />}>
-              <Route index element={<Home />} />
-              <Route path="auditor" element={<Auditor />} />
-              <Route path="balance" element={<Navigate to="/wallet" replace />} />
-              <Route path="company" element={<Company />} />
-              <Route path="rfqs" element={<RfqList />} />
-              <Route path="rfqs/new" element={<NewRfq />} />
-              <Route path="rfqs/:id" element={<RfqPublic />} />
-              <Route path="wallet" element={<Wallet />} />
-              <Route path="*" element={<NotFound />} />
-            </Route>
-          </Routes>
+          <AuditorProvider>
+            <Routes>
+              <Route element={<Layout />}>
+                <Route index element={<Home />} />
+                <Route path="auditor" element={<Auditor />} />
+                <Route path="balance" element={<Navigate to="/wallet" replace />} />
+                <Route path="company" element={<Company />} />
+                <Route path="rfqs" element={<RfqList />} />
+                <Route path="rfqs/new" element={<NewRfq />} />
+                <Route path="rfqs/:id" element={<RfqPublic />} />
+                <Route path="wallet" element={<Wallet />} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
+            </Routes>
+          </AuditorProvider>
         </PoolProvider>
       </SessionProvider>
     </BrowserRouter>

@@ -277,12 +277,14 @@ describe("relay", () => {
     expect(await flood(6, "declare_void")).toBe(1000);
     client = "192.0.2.9";
     expect((await post("/api/relay", await call(Keypair.random()))).status).toBe(429);
+    expect((await post("/api/relay", await call(Keypair.random(), CONTRACT, "cancel"))).status).toBe(429);
     for (const method of ["submit_bid", "award", "pay", "refund_bond"]) {
       expect((await post("/api/relay", await call(Keypair.random(), CONTRACT, method))).status).toBe(200);
       expect(lanes.at(-1)).toBe("follow");
     }
     const args = [nativeToScVal(BigInt(RFQ_WITH_BIDS), { type: "u64" })];
     expect((await post("/api/relay", await call(Keypair.random(), CONTRACT, "declare_void", args))).status).toBe(200);
+    expect((await post("/api/relay", await call(Keypair.random(), CONTRACT, "cancel", args))).status).toBe(200);
 
     // Joining private notes comes right before a bid or a payment
     const extData = nativeToScVal({ ext_amount: nativeToScVal(0n, { type: "i256" }) }, { type: { ext_amount: ["symbol"] } });

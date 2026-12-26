@@ -1,12 +1,12 @@
 import { defaultChainInfo, roundAt } from "tlock-js";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { Awarder, awardInputs } from "../src/award.ts";
+import { Awarder, awardInputs, type AwardError } from "../src/award.ts";
 import { bidContext, sealBid, type BidSecret } from "../src/bid-envelope.ts";
 import { closeSignature } from "../src/drand.ts";
 import { toHex } from "../src/hex.ts";
 import { testnet } from "../src/network.ts";
-import { lowestBids, openBids, type OpenedBid } from "../src/open-bids.ts";
-import { noteCommitment } from "../src/poseidon2.ts";
+import { fitsCeiling, lowestBids, openBids, type OpenedBid } from "../src/open-bids.ts";
+import { ceilingCommitment, noteCommitment } from "../src/poseidon2.ts";
 import type { ContractCaller } from "../src/contract-call.ts";
 import { deriveCompanyKeys } from "../src/keys.ts";
 import type { BidView, RfqReader, RfqView } from "../src/rfq.ts";
@@ -102,7 +102,7 @@ describe("opening the bids of a closed RFQ", () => {
     const lie = [{ ...bid, envelope: bid.envelope.slice(0, -1) }];
     const lying = node(lie, [node(lie), node([bid])]);
     const awarder = new Awarder(network, lying, { call } as unknown as ContractCaller);
-    await expect(awarder.closeWithoutAward(keys, 9, () => undefined)).rejects.toThrow("second node");
+    await expect(awarder.closeWithoutAward(keys, 9, vi.fn(), () => undefined)).rejects.toThrow("second node");
     expect(call).not.toHaveBeenCalled();
   });
 
@@ -130,5 +130,49 @@ describe("choosing the winner", () => {
     expect(inputs.valid?.slice(0, 3)).toEqual(["0", "0", "1"]);
     expect(inputs.price?.slice(0, 3)).toEqual(["0", "0", "5"]);
     expect(inputs.winner).toEqual(["2"]);
+  });
+
+  it("binds the proof to the sealed maximum, to award or to show that nothing fits", () => {
+    const bids = [bid(1, 5n), bid(2, 9n)];
+    const ceiling = { amount: 7n, salt: 3n };
+    const commitment = [ceilingCommitment(7n, 3n).toString()];
+    expect(awardInputs(testnet, [id(1), id(2)], bids, id(1), ceiling)).toMatchObject({ hasCeiling: ["1"], ceilingCommitment: commitment, ceiling: ["7"], ceilingSalt: ["3"], mode: ["0"] });
+    expect(awardInputs(testnet, [id(1), id(2)], bids, null, ceiling)).toMatchObject({ hasCeiling: ["1"], ceilingCommitment: commitment, winner: ["0"], mode: ["1"] });
+  });
+
+  it("awards up to the maximum itself, and nothing above it", () => {
+    expect(fitsCeiling([bid(1, 5n)], { amount: 5n, salt: 0n })).toBe(true);
+    expect(fitsCeiling([bid(1, 5n)], { amount: 4n, salt: 0n })).toBe(false);
+    expect(fitsCeiling([bid(1, 5n)], null)).toBe(true);
+    expect(fitsCeiling([bid(1, 5n, "invalid")], null)).toBe(false);
+  });
+});
+
+// The chain is a stand-in: both nodes give the same RFQ
+describe("cancelling", async () => {
+  const keys = await deriveCompanyKeys(new Uint8Array(32).fill(5));
+  const base = { id: 9, phase: "open", closesAt: new Date(Date.now() + 3600_000), drandRound: 1n, bond: 1n, hasCeiling: false, buyer: id(5), requestHash: id(6), invited: [], winner: null } as unknown as RfqView;
+  const cancel = async (seen: RfqView, now: RfqView, after = now) => {
+    const call = vi.fn(() => Promise.resolve({ status: "confirmed", transaction: "tx" }));
+    let reads = 0;
+    const node = { rfq: () => Promise.resolve(reads++ < 2 ? now : after), bids: () => Promise.resolve([]) } as unknown as RfqReader;
+    const reader = { nodes: [node, node] } as unknown as RfqReader;
+    const result = await new Awarder(testnet, reader, { call } as unknown as ContractCaller).cancel(keys, seen, () => undefined).catch((error: unknown) => (error as AwardError).problem);
+    return { result, calls: call.mock.calls as unknown[][] };
+  };
+
+  it("sends it while the RFQ is open, and also when the person already sees the prices", async () => {
+    const { result, calls } = await cancel(base, base);
+    expect(result).toBe("tx");
+    expect(calls[0]?.[1]).toBe("cancel");
+    const closed = { ...base, phase: "closed" } as const;
+    expect((await cancel(closed, closed)).result).toBe("tx");
+  });
+
+  it("never turns a clean cancellation into one made with the prices in sight", async () => {
+    const soon = { ...base, closesAt: new Date(Date.now() + 30_000) };
+    expect(await cancel(soon, soon)).toEqual({ result: "too-late-to-cancel", calls: [] });
+    expect(await cancel(base, { ...base, phase: "closed" })).toEqual({ result: "too-late-to-cancel", calls: [] });
+    expect(await cancel(base, { ...base, phase: "awarded" })).toMatchObject({ calls: [] });
   });
 });

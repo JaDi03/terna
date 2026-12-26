@@ -1,5 +1,6 @@
 import { Buffer } from "buffer";
 import { Client, type Bid, type Rfq } from "./generated/terna-rfq.ts";
+import type { SealedCeiling } from "./ceiling.ts";
 import { fromHex, toHex } from "./hex.ts";
 import type { Network } from "./network.ts";
 import { inOrder, nodesOf } from "./nodes.ts";
@@ -105,6 +106,12 @@ export class RfqReader {
       envelope: Uint8Array.from(bid.envelope),
       bond: bid.bond_state.tag,
     }));
+  }
+
+  /** The sealed maximum of the buyer, or null when it set none. */
+  async ceiling(id: number): Promise<SealedCeiling | null> {
+    const { result } = await this.#client.get_ceiling({ rfq_id: BigInt(id) });
+    return result ? { commitment: result.commitment, envelope: Uint8Array.from(result.envelope) } : null;
   }
 
   /** The name the operator approved a company with, kept after it is removed. */

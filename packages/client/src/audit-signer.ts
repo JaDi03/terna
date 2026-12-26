@@ -62,7 +62,7 @@ export async function auditorKeysFromFile(network: Network, text: string): Promi
 /** `mismatch`: the chain no longer says what the person saw. `not-waiting`: there is nothing left to sign. */
 export type AuditAnswer = { status: "sent"; hash: string } | { status: "mismatch" | "not-waiting" | "refused" | "unknown" };
 
-type Reader = Pick<RfqReader, "rfq" | "bids" | "anchored" | "supplierName" | "approvedSuppliers" | "nodes">;
+type Reader = Pick<RfqReader, "rfq" | "bids" | "ceiling" | "anchored" | "supplierName" | "approvedSuppliers" | "nodes">;
 
 /** The keys of an auditor that can also sign. */
 export type SigningKeys = AuditorKeys & { identity: Keypair };

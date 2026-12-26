@@ -92,7 +92,7 @@ export function createApp(services: Services): Hono {
   const laneOf = async ({ account, method, isPoolMove, rfq }: SignedCall): Promise<Lane> => {
     if (method === "create_rfq") return "start";
     if (isPoolMove) return parties.has(account) ? "follow" : "start";
-    if (method === "declare_void") return rfq !== null && (await hasBids(rfq).catch(() => false)) ? "follow" : "start";
+    if (method === "declare_void" || method === "cancel") return rfq !== null && (await hasBids(rfq).catch(() => false)) ? "follow" : "start";
     return "follow";
   };
 

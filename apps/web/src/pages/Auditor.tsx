@@ -2,6 +2,7 @@ import { AuditorKeyError, auditorKeys, auditorKeysFromFile, type AuditorKeyProbl
 import { useCallback, useState, type SyntheticEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { network, reader } from "../chain.ts";
+import { useAuditor } from "../session/auditor.ts";
 import { Older } from "../ui/Older.tsx";
 import { PHASES } from "../ui/phase.ts";
 import { useLoad } from "../ui/useLoad.ts";
@@ -16,13 +17,24 @@ const KEY_PROBLEMS: Record<AuditorKeyProblem, string> = {
   "other-auditor": "That signing key is not the one of this contract's auditor. Nothing was loaded.",
 };
 
-/** The keys live in this page's memory only: leaving or reloading it forgets them. */
 export function Auditor() {
-  const [keys, setKeys] = useState<AuditorKeys | null>(null);
+  const { keys, setKeys } = useAuditor();
   return (
     <section className="page">
       <h1>Auditor</h1>
-      <p className="lead">Open every closed quote, check what the buyer did with it and what it paid, and sign the verdict.</p>
+      {!keys && (
+        <>
+          <p className="lead">
+            For the independent auditor of this contract. Load your keys and you get your own list of RFQs. For each one that
+            closed you see:
+          </p>
+          <ul className="findings">
+            <li>what was bought, every quote with its price, and the buyer's maximum budget</li>
+            <li>PASS or FRAUD DETECTED, with the reasons, and the payment the winner received</li>
+            <li>the marks that wait for your ruling, and the report to sign and record</li>
+          </ul>
+        </>
+      )}
       {keys ? <Rfqs keys={keys} onClose={() => { setKeys(null); }} /> : <LoadKeys onLoaded={setKeys} />}
     </section>
   );
@@ -62,8 +74,8 @@ function LoadKeys({ onLoaded }: { onLoaded: (keys: AuditorKeys) => void }) {
             }}
           />
           <small>
-            It holds your view key and your signing key. Both stay in this page only: Terna never receives them, and closing
-            the page forgets them.
+            It holds your view key and your signing key. Both stay in this tab while you move around Terna. Terna never
+            receives them, and reloading or closing the tab forgets them.
           </small>
         </label>
       </div>

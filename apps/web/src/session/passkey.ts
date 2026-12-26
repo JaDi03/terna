@@ -53,13 +53,13 @@ export async function signIn(allow?: Uint8Array<ArrayBuffer>): Promise<Uint8Arra
   return secret;
 }
 
-/** Creates the company's passkey. Some passkeys only give their secret on a second request. */
-export async function createPasskey(): Promise<Uint8Array<ArrayBuffer>> {
+/** Creates the company's passkey, listed under its name. Some passkeys only give their secret on a second request. */
+export async function createPasskey(company: string): Promise<Uint8Array<ArrayBuffer>> {
   const credential = await ask(() =>
     navigator.credentials.create({
       publicKey: {
         rp: { name: "Terna" },
-        user: { id: random(16), name: "Terna company", displayName: "Terna company" },
+        user: { id: random(16), name: company, displayName: company },
         challenge: random(32),
         pubKeyCredParams: [
           { type: "public-key", alg: -7 },
