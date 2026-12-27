@@ -1,6 +1,6 @@
 # Terna
 
-**Buy at the lowest price, and prove it.**
+**Honest tenders, with proof.**
 
 Terna runs purchases between companies on Stellar. Suppliers send sealed quotes that nobody can open before the deadline,
 not even the buyer. The contract only lets the lowest quote win, among those the buyer did not mark as invalid, and an
@@ -10,8 +10,25 @@ exact amount. No price is ever public.
 Two building blocks we created make this possible: a [private payment that a contract can demand](#committed-shielded-payment)
 and a [proof that the lowest quote won](#zk-award-proof).
 
-*Running on Stellar Testnet.* [How to run](#how-to-run) · [Private balances](#private-balances) · [Who sees what](#who-sees-what) ·
+*Running on Stellar Testnet.* [Live app](https://terna.wipdev.xyz) · [How to run](#how-to-run) · [Private balances](#private-balances) · [Who sees what](#who-sees-what) ·
 [What happens if someone cheats](#what-happens-if-someone-cheats) · [Limits](#limits)
+
+## A real purchase
+
+RFQ 8 went through every step on Testnet on December 26, 2026. We played every part ourselves, with test USDC. This is
+[its public page](https://terna.wipdev.xyz/rfqs/8), which shows who quoted and who won, with every price sealed:
+
+![The public page of RFQ 8: paid, won by Demo Supplier East, with the maximum budget, the amount paid and both prices sealed](docs/images/rfq-8.png)
+
+| Step | On Stellar |
+|---|---|
+| The buyer creates it, with a sealed maximum price | [Created](https://stellar.expert/explorer/testnet/tx/c0ff17a7667e9b7d5e53ce56aad3fa5fb0cb74726fec9439874571aafa6177a7) |
+| Two suppliers send sealed quotes | [West](https://stellar.expert/explorer/testnet/tx/7d2a24d658abc1659cd8a4320ff10b05c694df93cb6b9f60bb30c6b09a5ac03e), [East](https://stellar.expert/explorer/testnet/tx/f2d97483805274ba013cb78dfdd8298a6fed01c14a73108ce2c047048f56daa7) |
+| The deadline passes and the quotes can be opened | [Closed](https://stellar.expert/explorer/testnet/tx/8eed7ca057379a36f6e401cc19fed7a8f1a002ec3da95c3b6ffed8e8a1f775f4) |
+| The contract checks the proof that East is the lowest | [Awarded](https://stellar.expert/explorer/testnet/tx/47b3d99e72cd938f0ec05fb56b11a1f5301e27f90f1855667c81fdb4db2fd4c9) |
+| East is paid exactly what it quoted | [Paid](https://stellar.expert/explorer/testnet/tx/47792da5c8abb86135af481f67b99d521d23783b29d3e95c3141fd3019634a93) |
+| Both suppliers get their security deposit back | [East](https://stellar.expert/explorer/testnet/tx/75805484749fa00874696c4302fe4ad4b002bf6c63d14c70eff81880ade6c7ab), [West](https://stellar.expert/explorer/testnet/tx/47b24aee396601e1f9530bb2e367ce728c24721550af6a1af6a4351929e60b1d) |
+| The auditor signs its verdict, `PASS`, and the hash of its record stays on Stellar | [Audited](https://stellar.expert/explorer/testnet/tx/702076f0953517ab2b1f76f553bade6beb778736e733b5a927886ff8d26c3ad8) |
 
 ## An example
 
@@ -133,7 +150,7 @@ price that suppliers never see, or cancel the purchase.
 - The contract makes the payment exact, but it cannot force the buyer to pay. An unpaid award stays visible on Stellar.
 - A browser that opens a private balance for the first time, or after a week or more, needs the pool's old history. The
   public network nodes keep it for about 7 days. [On a server](docs/server.md) Terna keeps its own copy. On your computer,
-  `pnpm dev` asks Terna's public server for it, which sees your IP address but not which company you are.
+  `pnpm dev` asks Terna's public server for it.
 - Up to 10 suppliers per purchase, and from 1 to 10,000 USDC per quote.
 
 ## Built with
