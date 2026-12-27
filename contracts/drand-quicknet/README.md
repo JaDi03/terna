@@ -1,7 +1,8 @@
 # drand-quicknet
 
 Checks a [drand](https://drand.love) quicknet beacon inside a Soroban contract. Use it to open something at a set time
-and not before, such as time-locked envelopes, or to read public randomness.
+and not before, such as time-locked envelopes, or to read public randomness. The check is Soroban's native BLS12-381
+pairing (`bls12_381().pairing_check`), so the crate has no curve arithmetic of its own.
 
 ```toml
 drand-quicknet = { git = "https://github.com/JaDi03/terna" }

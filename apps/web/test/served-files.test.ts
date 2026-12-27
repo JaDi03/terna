@@ -26,15 +26,24 @@ it("gives language models the deployed contracts, commands that exist and links 
   };
   const { pool, token, award_verifier } = rfq.config;
   expect(new Set(text.match(/\bC[A-Z2-7]{55}\b/g))).toEqual(new Set([rfq.contractId, award_verifier, pool, token]));
+  const labels = { "Purchase contract": rfq.contractId, "Verifier of the award proof": award_verifier, "Private USDC pool": pool, "USDC on Testnet": token };
+  for (const [label, id] of Object.entries(labels)) expect(text).toMatch(new RegExp(`^- ${label}.*: \`${id}\`$`, "m"));
   expect(text.match(/\b[0-9a-f]{64}\b/g)).toEqual([rfq.wasmSha256]);
 
   const { scripts } = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
   const commands = [...text.matchAll(/^pnpm (?!install)(\S+)$/gm)].map(([, name]) => name);
-  expect(commands).toEqual(["verify", "setup:testnet", "demo"]);
-  expect(Object.keys(scripts)).toEqual(expect.arrayContaining(commands));
+  const checks = ["lint", "typecheck", "test:client", "test:server", "test:web", "test:demo", "build", "build:demo"];
+  expect(commands).toEqual(["verify", ...checks, "setup:testnet", "demo"]);
+  expect(Object.keys(scripts)).toEqual(expect.arrayContaining([...commands, "test:circuits", "test:scripts"]));
+  expect(text).toContain(`\n${scripts["test:contracts"] ?? "missing"}\n`);
+
+  const errors = read("contracts/terna-rfq/src/errors.rs");
+  const refusals = [...text.matchAll(/^- `(\w+)`: /gm)].map(([, name]) => name);
+  expect(refusals).toEqual(["TooEarly", "InvalidAwardProof", "WrongPaymentNote"]);
+  for (const name of refusals) expect(errors).toMatch(new RegExp(`\\b${name ?? ""} = \\d+`));
 
   const files = [...text.matchAll(/blob\/main\/([^)]+)\)/g)].map(([, path]) => path ?? "");
-  expect(files).toHaveLength(6);
+  expect(files).toHaveLength(11);
   for (const path of files) expect(read(path).length, path).toBeGreaterThan(100);
 });
 

@@ -12,6 +12,26 @@ Terna runs on Stellar Testnet only and has had no external audit. Its code is MI
 - Private USDC pool, Stellar Private Payments by Nethermind: `CDTSA5Z3EW7Y35OJ2HIJT4PU2M2ICKWQXYJEBQQQMJGCCGHHOFD7KOLB`
 - USDC on Testnet, by Circle: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`
 
+## The award proof
+
+The buyer proves that the winner has the lowest price of the quotes that count, within the maximum if there is one, and shows no price. The circuit is Terna's own: [award.circom](https://github.com/JaDi03/terna/blob/main/circuits/terna-award/award.circom), Groth16 over BN254 with Poseidon2, for up to 10 quotes. The proof is made in the buyer's browser. The purchase contract checks it on Stellar through the verifier above, which is Nethermind's Groth16 verifier built with the key of this circuit.
+
+## What the contract refuses
+
+The guided demo tries to cheat three times on its own purchase, and the deployed contract answers with one of [its errors](https://github.com/JaDi03/terna/blob/main/contracts/terna-rfq/src/errors.rs):
+
+- `TooEarly`: opening the quotes before the deadline.
+- `InvalidAwardProof`: awarding to a higher quote.
+- `WrongPaymentNote`: paying less than the winning quote.
+
+A Stellar node runs these attempts against the contract without sending them, so they leave no transaction.
+
+## Also in the code
+
+- Two Stellar nodes of different operators have to agree before a price is sealed, a quote is marked invalid, the winner is paid or the auditor signs.
+- [Collusion patterns](https://github.com/JaDi03/terna/blob/main/packages/client/src/collusion.ts) for the auditor: equal prices, equal gaps, a supplier that always loses to the same one, and winners that take turns. They are reasons to ask, not proof.
+- A recovery key opens a company's balance without its passkey, also from a copy of Terna on another computer. Once the pool is more than about 7 days old, that copy needs its older history, which today comes from Terna's server: see the recovery guide below.
+
 ## Crates for other Soroban contracts
 
 Both need `soroban-sdk` 30.1 or a later 30.x. They are installed from the repository, not from crates.io.
@@ -32,6 +52,29 @@ pnpm verify
 
 `pnpm verify` needs no key or account. It checks the contract's code, its settings and every transaction of a real purchase (RFQ 8) against Stellar, and ends with `All 14 checks passed.`
 
+These also run right after `pnpm install`, with no `.env` and no account. The tests of the client and of the demo need internet:
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test:client
+pnpm test:server
+pnpm test:web
+pnpm test:demo
+pnpm build
+pnpm build:demo
+```
+
+The contracts need Rust with rustup, and no `.env` or account either:
+
+```bash
+cargo test --workspace --locked
+```
+
+`pnpm test:circuits` needs circom and a build first, and `pnpm test:scripts` needs Bash, `jq` and `bc`: the development guide below has the steps.
+
+To open the guided demo on your computer:
+
 ```bash
 pnpm setup:testnet
 pnpm demo
@@ -49,5 +92,7 @@ pnpm demo
 
 - [README](https://github.com/JaDi03/terna/blob/main/README.md): what it does, who sees what, and its limits.
 - [How Terna works](https://github.com/JaDi03/terna/blob/main/docs/how-it-works.md): each role and the contract step by step.
+- [Development](https://github.com/JaDi03/terna/blob/main/docs/development.md): how to build and test each part.
+- [If a passkey is lost, or Terna closes](https://github.com/JaDi03/terna/blob/main/docs/recovery.md): how a company gets its money back, and what it needs.
 - [Deploy your own contracts](https://github.com/JaDi03/terna/blob/main/docs/deploy.md)
 - [Run it on a server](https://github.com/JaDi03/terna/blob/main/docs/server.md)
