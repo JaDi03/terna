@@ -1,6 +1,7 @@
-import type { AuditAnswer, AuditFiles, AuditorKeys, RfqReader, SigningKeys } from "@terna/client";
+import type { AuditAnswer, AuditFiles, RfqReader } from "@terna/client";
 import { useState } from "react";
-import { auditSigner, caller, reader, transactionUrl } from "../chain.ts";
+import { caller, reader, transactionUrl } from "../chain.ts";
+import type { AuditorDesk } from "../session/auditor.ts";
 import { Fact } from "../ui/Fact.tsx";
 import { Hash } from "../ui/Hash.tsx";
 import { explain } from "../ui/problems.ts";
@@ -21,23 +22,23 @@ interface Props {
   id: number;
   files: AuditFiles;
   anchored: Awaited<ReturnType<RfqReader["anchored"]>>;
-  keys: AuditorKeys;
+  desk: AuditorDesk;
   onAnchored: () => void;
 }
 
 /** The two files of a finished audit, and the signature that ties them to the contract. */
-export function AuditRecords({ id, files, anchored, keys: { viewKey, identity }, onAnchored }: Props) {
+export function AuditRecords({ id, files, anchored, desk, onAnchored }: Props) {
   const [stage, setStage] = useState<keyof typeof STAGES | null>(null);
   const [problem, setProblem] = useState("");
   const [transaction, setTransaction] = useState("");
   const matches = (last: Props["anchored"]) =>
     last?.reportHash === files.reportHash && last.recordHash === files.recordHash;
 
-  const anchor = async (signer: SigningKeys) => {
+  const anchor = async () => {
     setProblem("");
     setStage("checking");
     try {
-      const answer = await auditSigner.anchor(signer, id, files);
+      const answer = await desk.anchor(id, files);
       if (answer.status !== "sent") {
         setProblem(REFUSALS[answer.status]);
         return;
@@ -56,11 +57,11 @@ export function AuditRecords({ id, files, anchored, keys: { viewKey, identity },
 
   let action;
   if (matches(anchored)) action = <p>Signed by the auditor and on Stellar. Anyone with a file can check it is this one.</p>;
-  else if (!identity) action = <p>Load your auditor file to sign them. A view key alone cannot sign.</p>;
+  else if (!desk.canSign) action = <p>Load your auditor file to sign them. A view key alone cannot sign.</p>;
   else if (stage) action = <Stages labels={STAGES} now={stage} />;
   else {
     action = (
-      <button type="button" className="button button--primary" onClick={() => void anchor({ viewKey, identity })}>
+      <button type="button" className="button button--primary" onClick={() => void anchor()}>
         Sign and publish the fingerprints
       </button>
     );

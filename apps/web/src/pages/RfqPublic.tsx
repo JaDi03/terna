@@ -92,7 +92,7 @@ function Contents({ rfq, children }: { rfq: RfqView; children: (read: boolean) =
 
 function Detail({ id }: { id: number }) {
   const { session } = useSession();
-  const { keys: auditor } = useAuditor();
+  const { desk: auditor } = useAuditor();
   const load = useCallback(async () => {
     const [rfq, bids] = await Promise.all([reader.rfq(id), reader.bids(id)]);
     // Without the names the companies' IDs are shown

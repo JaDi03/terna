@@ -7,7 +7,7 @@ import { Wordmark } from "./Wordmark.tsx";
 
 export function Layout() {
   const { session, name } = useSession();
-  const { keys: auditor } = useAuditor();
+  const { desk: auditor } = useAuditor();
   const title = name ?? (auditor ? "Auditor" : null);
 
   // Tells apart the tabs of several companies

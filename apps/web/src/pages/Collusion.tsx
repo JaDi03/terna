@@ -1,7 +1,8 @@
-import { findCollusion, readPrices, type AlertKind } from "@terna/client";
+import { findCollusion, type AlertKind } from "@terna/client";
 import { useCallback } from "react";
 import { Link } from "react-router";
-import { network, reader } from "../chain.ts";
+import { reader } from "../chain.ts";
+import type { AuditorDesk } from "../session/auditor.ts";
 import { namesOf } from "../ui/names.ts";
 import { useLoad } from "../ui/useLoad.ts";
 
@@ -15,14 +16,14 @@ const ALERTS: Record<AlertKind, (names: string[]) => string> = {
 };
 
 /** Patterns among the latest closed RFQs, which no single RFQ shows. */
-export function Collusion({ viewKey, limit }: { viewKey: string; limit: number }) {
+export function Collusion({ desk, limit }: { desk: AuditorDesk; limit: number }) {
   const load = useCallback(async () => {
-    const rfqs = await readPrices(network, reader, viewKey, limit);
+    const rfqs = await desk.prices(limit);
     const found = findCollusion(rfqs);
     const name = namesOf(await reader.supplierNames([...new Set(found.flatMap(({ suppliers }) => suppliers))]));
     const alerts = found.map((alert) => ({ ...alert, text: ALERTS[alert.kind](alert.suppliers.map(name)) }));
     return { read: rfqs.length, alerts };
-  }, [viewKey, limit]);
+  }, [desk, limit]);
   const [found, reload] = useLoad(load);
 
   return (

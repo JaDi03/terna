@@ -1,6 +1,7 @@
-import { findStrays, formatUsdc, type AuditorKeys, type RfqView, type Stray } from "@terna/client";
+import { findStrays, formatUsdc, type RfqView, type Stray } from "@terna/client";
 import { useEffect, useState } from "react";
-import { auditSigner, network, server } from "../chain.ts";
+import { network, server } from "../chain.ts";
+import type { AuditorDesk } from "../session/auditor.ts";
 import { explain } from "../ui/problems.ts";
 
 interface Found extends Stray {
@@ -10,12 +11,12 @@ interface Found extends Stray {
 
 interface Props {
   rfq: RfqView;
-  keys: AuditorKeys;
+  desk: AuditorDesk;
   name: (supplier: string) => string;
 }
 
 /** Deposits that reached the contract without a quote, for the auditor to say whose they are. */
-export function AuditedStrays({ rfq, keys: { viewKey, identity }, name }: Props) {
+export function AuditedStrays({ rfq, desk, name }: Props) {
   const [found, setFound] = useState<Found[]>([]);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -46,11 +47,11 @@ export function AuditedStrays({ rfq, keys: { viewKey, identity }, name }: Props)
   }, [rfq]);
 
   const confirm = async (stray: Found) => {
-    if (busy || !identity) return;
+    if (busy || !desk.canSign) return;
     setBusy(true);
     setProblem("");
     try {
-      if (!(await auditSigner.confirmStray({ viewKey, identity }, rfq.id, stray.supplier, stray))) {
+      if (!(await desk.confirmStray(rfq.id, stray.supplier, stray))) {
         setProblem("Stellar no longer shows this deposit. Reload the page to look again.");
         return;
       }
@@ -77,8 +78,8 @@ export function AuditedStrays({ rfq, keys: { viewKey, identity }, name }: Props)
             {formatUsdc(stray.amount)} USDC from {name(stray.supplier)}
           </p>
           {stray.confirmed && <p>Confirmed. The supplier can take it back from the page of this RFQ.</p>}
-          {!stray.confirmed && !identity && <p>Load your auditor file to confirm it. A view key alone cannot sign.</p>}
-          {!stray.confirmed && identity && (
+          {!stray.confirmed && !desk.canSign && <p>Load your auditor file to confirm it. A view key alone cannot sign.</p>}
+          {!stray.confirmed && desk.canSign && (
             <button type="button" className="button button--primary" disabled={busy} onClick={() => void confirm(stray)}>
               Confirm it is from {name(stray.supplier)}
             </button>

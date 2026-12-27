@@ -1,8 +1,8 @@
 import { AuditorKeyError, auditorKeys, auditorKeysFromFile, type AuditorKeyProblem, type AuditorKeys } from "@terna/client";
 import { useCallback, useState, type SyntheticEvent } from "react";
 import { Link, useSearchParams } from "react-router";
-import { network, reader } from "../chain.ts";
-import { useAuditor } from "../session/auditor.ts";
+import { network } from "../chain.ts";
+import { useAuditor, type AuditorDesk } from "../session/auditor.ts";
 import { Older } from "../ui/Older.tsx";
 import { PHASES } from "../ui/phase.ts";
 import { useLoad } from "../ui/useLoad.ts";
@@ -18,11 +18,11 @@ const KEY_PROBLEMS: Record<AuditorKeyProblem, string> = {
 };
 
 export function Auditor() {
-  const { keys, setKeys } = useAuditor();
+  const { desk, setKeys } = useAuditor();
   return (
     <section className="page">
       <h1>Auditor</h1>
-      {!keys && (
+      {!desk && (
         <>
           <p className="lead">
             For the independent auditor of this contract. Load your keys and you get your own list of RFQs. For each one that
@@ -35,7 +35,7 @@ export function Auditor() {
           </ul>
         </>
       )}
-      {keys ? <Rfqs keys={keys} onClose={() => { setKeys(null); }} /> : <LoadKeys onLoaded={setKeys} />}
+      {desk ? <Rfqs desk={desk} onClose={() => { setKeys(null); }} /> : <LoadKeys onLoaded={setKeys} />}
     </section>
   );
 }
@@ -99,14 +99,14 @@ function LoadKeys({ onLoaded }: { onLoaded: (keys: AuditorKeys) => void }) {
   );
 }
 
-function Rfqs({ keys, onClose }: { keys: AuditorKeys; onClose: () => void }) {
+function Rfqs({ desk, onClose }: { desk: AuditorDesk; onClose: () => void }) {
   const [params] = useSearchParams();
   const id = params.get("rfq") ?? "";
   const [shown, setShown] = useState(PAGE);
-  const load = useCallback(() => reader.latest(shown), [shown]);
+  const load = useCallback(() => desk.latest(shown), [desk, shown]);
   const [list, reload] = useLoad(load);
 
-  if (/^[1-9]\d{0,14}$/.test(id)) return <AuditedRfq key={id} id={Number(id)} keys={keys} />;
+  if (/^[1-9]\d{0,14}$/.test(id)) return <AuditedRfq key={id} id={Number(id)} desk={desk} />;
   return (
     <>
       <h2>RFQs to audit</h2>
@@ -139,7 +139,7 @@ function Rfqs({ keys, onClose }: { keys: AuditorKeys; onClose: () => void }) {
           <Older shown={list.value.rfqs.length} total={list.value.total} onMore={() => { setShown((n) => n + PAGE); }} />
         </>
       )}
-      <Collusion viewKey={keys.viewKey} limit={PAGE} />
+      <Collusion desk={desk} limit={PAGE} />
       <button type="button" className="button" onClick={onClose}>
         Remove the keys
       </button>

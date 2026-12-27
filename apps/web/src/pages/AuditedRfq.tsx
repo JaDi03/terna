@@ -1,22 +1,17 @@
 import {
-  askOne,
-  auditFromChain,
-  auditorEncryptionSeed,
   formatUsdc,
-  openRequest,
   rulingEnds,
   type AuditedBid,
   type AuditAnswer,
-  type AuditorKeys,
   type FindingKind,
   type PoolPayment,
   type RfqView,
-  type SigningKeys,
   type Verdict,
 } from "@terna/client";
 import { useCallback, useState } from "react";
 import { Link } from "react-router";
-import { auditSigner, caller, reader, server, transactionUrl } from "../chain.ts";
+import { caller, reader, transactionUrl } from "../chain.ts";
+import type { AuditorDesk } from "../session/auditor.ts";
 import { Fact } from "../ui/Fact.tsx";
 import { Hash } from "../ui/Hash.tsx";
 import { namesOf } from "../ui/names.ts";
@@ -59,15 +54,14 @@ const STAGES = { checking: "Checking the quote again and signing", confirming: "
 
 interface Props {
   id: number;
-  keys: AuditorKeys;
+  desk: AuditorDesk;
 }
 
-export function AuditedRfq({ id, keys }: Props) {
-  const { viewKey } = keys;
+export function AuditedRfq({ id, desk }: Props) {
   const load = useCallback(async () => {
-    const [audit, anchored] = await Promise.all([askOne(reader.nodes, (node) => auditFromChain(node.network, node, viewKey, id)), reader.anchored(id)]);
+    const [audit, anchored] = await Promise.all([desk.audit(id), reader.anchored(id)]);
     return { ...audit, anchored, name: namesOf(audit.names) };
-  }, [id, viewKey]);
+  }, [id, desk]);
   const [audit, reload] = useLoad(load);
   const [ruling, setRuling] = useState("");
   const back = <Link to="/auditor">All RFQs</Link>;
@@ -109,7 +103,7 @@ export function AuditedRfq({ id, keys }: Props) {
           ))}
         </ul>
       )}
-      <Requested hash={rfq.requestHash} viewKey={viewKey} />
+      <Requested hash={rfq.requestHash} desk={desk} />
       <h3>Quotes</h3>
       {rfq.hasCeiling && rfq.drandSignature && (
         <p>
@@ -138,7 +132,7 @@ export function AuditedRfq({ id, keys }: Props) {
         </ul>
       )}
       {waiting.map((bid) => (
-        <Rule key={bid.supplier} rfq={rfq} bid={bid} name={name(bid.supplier)} keys={keys} onSent={setRuling} onRuled={reload} />
+        <Rule key={bid.supplier} rfq={rfq} bid={bid} name={name(bid.supplier)} desk={desk} onSent={setRuling} onRuled={reload} />
       ))}
       {ruling && (
         <p>
@@ -149,19 +143,16 @@ export function AuditedRfq({ id, keys }: Props) {
         </p>
       )}
       {rfq.winner && <Payment rfq={rfq} payment={payment} winner={name(rfq.winner)} />}
-      {files && <AuditRecords id={id} files={files} anchored={anchored} keys={keys} onAnchored={reload} />}
-      <AuditedStrays rfq={rfq} keys={keys} name={name} />
+      {files && <AuditRecords id={id} files={files} anchored={anchored} desk={desk} onAnchored={reload} />}
+      <AuditedStrays rfq={rfq} desk={desk} name={name} />
       <p>{back}</p>
     </>
   );
 }
 
 /** What was bought, from the document the buyer also encrypted for the auditor. */
-function Requested({ hash, viewKey }: { hash: string; viewKey: string }) {
-  const load = useCallback(async () => {
-    const body = await server.request(hash);
-    return body && (await openRequest(body, hash, await auditorEncryptionSeed(viewKey)));
-  }, [hash, viewKey]);
+function Requested({ hash, desk }: { hash: string; desk: AuditorDesk }) {
+  const load = useCallback(() => desk.request(hash), [hash, desk]);
   const [request, reload] = useLoad(load);
 
   if (request.state === "loading") return null;
@@ -227,25 +218,24 @@ interface RuleProps {
   rfq: RfqView;
   bid: AuditedBid;
   name: string;
-  keys: AuditorKeys;
+  desk: AuditorDesk;
   onSent: (transaction: string) => void;
   onRuled: () => void;
 }
 
 /** One mark that waits for the auditor. The page works the answer out; the person sends it. */
-function Rule({ rfq, bid, name, keys, onSent, onRuled }: RuleProps) {
-  const { viewKey, identity } = keys;
+function Rule({ rfq, bid, name, desk, onSent, onRuled }: RuleProps) {
   const [stage, setStage] = useState<keyof typeof STAGES | null>(null);
   const [problem, setProblem] = useState("");
   const upheld = bid.standing === "invalid";
   const amount = formatUsdc(rfq.bond);
   const ends = rulingEnds(rfq);
 
-  const rule = async (signer: SigningKeys) => {
+  const rule = async () => {
     setProblem("");
     setStage("checking");
     try {
-      const answer = await auditSigner.rule(signer, rfq.id, bid.supplier, upheld);
+      const answer = await desk.rule(rfq.id, bid.supplier, upheld);
       if (answer.status !== "sent") {
         setProblem(REFUSALS[answer.status]);
         return;
@@ -267,13 +257,13 @@ function Rule({ rfq, bid, name, keys, onSent, onRuled }: RuleProps) {
   let action;
   if (new Date() >= ends) {
     action = <p>The time to rule on this mark is over. The supplier can take its deposit back.</p>;
-  } else if (!identity) {
+  } else if (!desk.canSign) {
     action = <p>Load your auditor file to sign this ruling. A view key alone cannot sign.</p>;
   } else if (stage) {
     action = <Stages labels={STAGES} now={stage} />;
   } else {
     action = (
-      <button type="button" className="button button--primary" onClick={() => void rule({ viewKey, identity })}>
+      <button type="button" className="button button--primary" onClick={() => void rule()}>
         {upheld ? "Confirm the mark" : "Reject the mark"}
       </button>
     );
