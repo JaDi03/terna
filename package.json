@@ -13,10 +13,12 @@
   "scripts": {
     "lint": "eslint . --max-warnings=0",
     "dev": "pnpm --parallel --filter @terna/web --filter @terna/server dev",
+    "demo": "pnpm --parallel --filter @terna/demo-web --filter @terna/server dev",
     "setup:testnet": "pnpm --filter @terna/server setup:testnet",
     "setup:demo": "pnpm --filter @terna/demo-server setup:demo",
     "auditor-keys": "pnpm --silent --filter @terna/client auditor-keys",
     "build": "pnpm --filter @terna/web build",
+    "build:demo": "pnpm --filter @terna/demo-web build",
     "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
     "test:client": "pnpm --filter @terna/client test",
     "test:server": "pnpm --filter @terna/server test",

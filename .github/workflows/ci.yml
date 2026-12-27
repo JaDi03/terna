@@ -26,6 +26,7 @@ jobs:
       - run: pnpm test:web
       - run: pnpm test:demo
       - run: pnpm build
+      - run: pnpm build:demo
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bc jq
       - run: pnpm test:scripts
 

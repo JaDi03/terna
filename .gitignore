@@ -21,6 +21,9 @@ coverage/
 .env.*
 !.env.example
 
+# the auditor's keys
+auditor.json
+
 # server database
 apps/server/data/
 demo/server/data/

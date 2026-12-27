@@ -1,0 +1,8 @@
+# The guided demo: Terna's own app with the tour on top, and the server that lends it test companies.
+{$DEMO_DOMAIN} {
+	import terna /srv-demo
+
+	handle /demo/* {
+		reverse_proxy demo:8788
+	}
+}
