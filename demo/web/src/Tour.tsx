@@ -1,7 +1,7 @@
 import { network, transactionUrl } from "@terna/web/chain.ts";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router";
-import example from "../example.json" with { type: "json" };
+import example from "../../../deployments/testnet/example.json" with { type: "json" };
 import { REFUSALS, type Cheat } from "./cheats.ts";
 import { Flow } from "./Flow.tsx";
 import { flowOf, type FlowNode, type TestResult, type Tried } from "./flow.ts";
@@ -16,6 +16,16 @@ const clock = (ms: number) => {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, "0")}`;
 };
+
+/** The way back to the app itself, when the server that runs the demo says where it is. */
+function Home() {
+  const home = import.meta.env.VITE_TERNA_URL;
+  return home ? (
+    <a className="tour__link" href={home}>
+      Go to Terna
+    </a>
+  ) : null;
+}
 
 const ALL_TESTS = Object.keys(TESTS) as Cheat[];
 
@@ -107,8 +117,8 @@ export function Tour() {
   const navigate = useNavigate();
 
   if (!run) {
-    const see = EXAMPLE && (
-      <button type="button" className={busy ? "tour__button" : "tour__link"} onClick={() => void navigate(EXAMPLE.path)}>
+    const see = busy && EXAMPLE && (
+      <button type="button" className="tour__button" onClick={() => void navigate(EXAMPLE.path)}>
         See RFQ {EXAMPLE.rfq}
       </button>
     );
@@ -127,7 +137,7 @@ export function Tour() {
     );
     return (
       <Bar
-        title={busy ? "Someone else is running the demo" : "Watch a real purchase run by itself: 5 minutes, no wallet"}
+        title={busy ? "Someone else is running the demo" : "Run a live sealed purchase"}
         kind="start"
         nodes={EXAMPLE && flowOf(EXAMPLE.facts, "done", EXAMPLE.suppliers.length, null)}
         {...(EXAMPLE && { of: EXAMPLE.name })}
@@ -140,7 +150,8 @@ export function Tour() {
                   Step by step
                 </button>
               )}
-              {busy && EXAMPLE ? go : see}
+              {see && go}
+              <Home />
             </span>
           </>
         }
@@ -152,6 +163,7 @@ export function Tour() {
           </p>
         ) : (
           <p className="tour__plan">
+            <strong>5 minutes, no wallet, nothing to connect.</strong>
             <span>A buyer seals an RFQ, two suppliers send encrypted quotes, and the contract blocks 3 cheating attempts live. </span>
             <span>
               The winner is paid in private (0 public USDC) and the auditor signs PASS.
@@ -165,13 +177,6 @@ export function Tour() {
     );
   }
 
-  // In another tab: the page below is where the purchase goes on
-  const see = EXAMPLE && (
-    <a className="tour__link" href={EXAMPLE.path} target="_blank" rel="noreferrer">
-      See RFQ {EXAMPLE.rfq}
-    </a>
-  );
-
   if (lost && !run.over) {
     return (
       <Bar
@@ -182,7 +187,7 @@ export function Tour() {
             <button type="button" className="tour__button" onClick={() => void leave()}>
               Back to the start
             </button>
-            {see}
+            <Home />
           </>
         }
       >
@@ -205,7 +210,7 @@ export function Tour() {
             <button type="button" className="tour__button" onClick={() => void leave()}>
               Finish the tour
             </button>
-            {see}
+            <Home />
           </>
         }
       >
@@ -263,12 +268,9 @@ export function Tour() {
       actions={
         <>
           {main}
-          <span className="tour__links">
-            {see}
-            <button type="button" className="tour__link" onClick={() => void leave()}>
-              {run.auto ? "Stop the demo" : "Leave the tour"}
-            </button>
-          </span>
+          <button type="button" className="tour__link" onClick={() => void leave()}>
+            {run.auto ? "Stop the demo" : "Leave the tour"}
+          </button>
         </>
       }
     >

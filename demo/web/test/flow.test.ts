@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import example from "../example.json" with { type: "json" };
+import example from "../../../deployments/testnet/example.json" with { type: "json" };
 import { flowOf } from "../src/flow.ts";
 import type { Fact, Stand } from "../src/progress.ts";
 
