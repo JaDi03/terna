@@ -16,9 +16,10 @@ and a [proof that the lowest quote won](#zk-award-proof).
 
 ## Who it is for
 
-Terna is for companies that buy from approved suppliers and have to show afterwards that the purchase was fair: a contractor
-with its subcontractors, a hospital group, anyone who spends public money. When quotes arrive by email, as PDFs or in a system
-the buyer runs, somebody on the buyer's side can read them early, and a supplier that loses has only the buyer's word. In one
+Terna is for those who buy from approved suppliers, can pay them in USDC and have to show afterwards that the purchase was
+fair: a contractor with its subcontractors, a private company that answers to its partners or to an outside auditor, a team
+funded by grants or donors that already pays its suppliers in USDC. When quotes arrive by email, as PDFs or in a system the
+buyer runs, somebody on the buyer's side can read them early, and a supplier that loses has only the buyer's word. In one
 case in the United States, a project manager gave a bidder its rivals' prices, so it could
 [bid as high as possible and still win](https://www.justice.gov/sites/default/files/atr/legacy/2014/03/03/304133.pdf).
 
@@ -88,8 +89,8 @@ as they are. Its web client we did have to change, so that an app can prepare a 
 
 Invited suppliers can read what is being bought, and each one knows its own price. They never see the others.
 
-Each quote is sealed twice: a drand time lock outside, and inside it, encryption that only the buyer and the auditor can
-open. So the public still cannot read a price once drand publishes its signature.
+Each quote is sealed twice: a drand time lock outside, and inside it, encryption that only the buyer, the auditor and the
+supplier that sent it can open. So the public still cannot read a price once drand publishes its signature.
 
 ## What we created
 
@@ -143,7 +144,7 @@ drand-quicknet = { git = "https://github.com/JaDi03/terna" }
 | Award to a higher quote | The contract refuses it: there is no valid proof |
 | Pay less, or pay someone else | The contract refuses it |
 | Mark a good quote as invalid to leave it out | The contract cannot tell, so the award stands and can be paid. The auditor reports it as `FRAUD DETECTED`. The contract holds that supplier's deposit until the auditor signs a ruling: after a false mark it goes back to the supplier, as it does with no ruling 14 days after the deadline |
-| Take a supplier off the approved list after it quoted | Only the admin of the contract can. If it happens before the award, that quote no longer counts, even if it was the lowest. The award names that supplier on Stellar, and it can take its deposit back |
+| Take a supplier off the approved list after it quoted | Only the admin of the contract can, which on Testnet is us, even after the prices open to the buyer. If it happens before the award, that quote no longer counts, even if it was the lowest. The award names that supplier on Stellar, and it can take its deposit back |
 | Back a quote with the deposit proof of another | The contract refuses it: each proof is [tied to one contract, one purchase and one supplier](docs/how-it-works.md#the-contract) |
 | See the prices and then cancel | The cancellation stays on Stellar and the auditor reports `FRAUD DETECTED` |
 
