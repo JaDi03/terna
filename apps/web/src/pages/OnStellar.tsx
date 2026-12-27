@@ -87,7 +87,11 @@ export function Steps({ id, history, name }: { id: number; history: RfqHistory; 
       )}
       {steps.some(({ kind }) => kind === "signed") && (
         <p>
-          <Link to={purchase?.rfq === id ? `/verify?rfq=${String(id)}` : "/verify"}>Verify the audit record of this RFQ</Link>
+          {purchase?.rfq === id ? (
+            <Link to={`/verify?rfq=${String(id)}`}>Verify the audit record of this RFQ</Link>
+          ) : (
+            <Link to="/verify">Verify an audit record</Link>
+          )}
         </p>
       )}
     </>
