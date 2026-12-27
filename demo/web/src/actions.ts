@@ -1,22 +1,24 @@
-import { companyId, deriveCompanyKeys, parseUsdc, readRecoveryKey, type CompanyKeys } from "@terna/client";
-import { reader, server } from "@terna/web/chain.ts";
+import { companyId, deriveCompanyKeys, formatUsdc, openBids, parseUsdc, readRecoveryKey, type CompanyKeys } from "@terna/client";
+import { network, reader, server } from "@terna/web/chain.ts";
 import type { PoolState } from "@terna/web/session/pool.ts";
 import { topUp, type BorrowedCompany } from "./api.ts";
+import { attempt, REFUSALS, type Cheat, type Target } from "./cheats.ts";
 import { element, field, invite, pause, press, show, Stuck, text, type, waitFor } from "./drive.ts";
 import { suppliersWith, type Fact, type Step } from "./progress.ts";
 import type { Run } from "./run.ts";
+import { CHEATS } from "./words.ts";
 
-/** What is bought in the tour. */
-export const ORDER = {
+/** What is bought in the tour. The person can change it before it is sent. */
+const ORDER = {
   title: "Metered rack PDUs",
   quantity: "3 units",
   specifications: "230 V, 32 A, metered per outlet",
   delivery: "Within 30 days",
-  bond: "1",
-  ceiling: "5",
 };
+/** What the rest of the tour counts on. */
+const TERMS = { bond: "1", ceiling: "5" };
 /** What each supplier asks, in the order they are borrowed. */
-export const PRICES = ["3", "3.5"];
+const PRICES = ["3", "3.5"];
 
 /** From sending the form to the deadline, before rounding up: both quotes fit, with a minute to read. The app asks for two minutes. */
 const OPEN_MS = 130_000;
@@ -78,15 +80,20 @@ export async function signIn(hands: Hands, { id, name, recoveryKey }: BorrowedCo
   }, PAGE_MS);
 }
 
-/** Waits for the private balance, and adds test USDC when it holds less than `needed`. */
-async function withFunds(hands: Hands, token: string, company: BorrowedCompany, needed: bigint): Promise<void> {
-  if (hands.pool().state !== "ready") hands.say(`Opening the private balance of ${company.name}`);
-  const balance = await waitFor(() => {
+/** The company's private balance, once it is open. */
+async function openBalance(hands: Hands, { name }: BorrowedCompany): Promise<Extract<PoolState, { state: "ready" }>> {
+  if (hands.pool().state !== "ready") hands.say(`Opening the balance of ${name}`);
+  return waitFor(() => {
     const pool = hands.pool();
     if (pool.state === "failed" || pool.state === "in-use") throw new Stuck();
-    return pool.state === "ready" && { of: pool.balance };
+    return pool.state === "ready" && pool;
   }, BALANCE_MS);
-  if (balance.of >= needed) return;
+}
+
+/** Waits for the private balance, and adds test USDC when it holds less than `needed`. */
+async function withFunds(hands: Hands, token: string, company: BorrowedCompany, needed: bigint): Promise<void> {
+  const { balance } = await openBalance(hands, company);
+  if (balance >= needed) return;
 
   hands.say(`Adding test USDC to ${company.name}`);
   await open(hands, "/wallet");
@@ -123,14 +130,22 @@ export async function findRfq(run: Run): Promise<Run["rfq"]> {
   return own ? { id: own.id, closesAt: own.closesAt.getTime() } : null;
 }
 
+/** Fills in the RFQ, and leaves alone what is already written. */
+export async function draft(hands: Hands, run: Run): Promise<void> {
+  for (const [name, value] of Object.entries({ ...ORDER, ...TERMS })) {
+    const input = await waitFor(field(name), PAGE_MS);
+    if (input.value.trim() === "" || (name in TERMS && input.value !== value)) await type(name, value);
+  }
+  await invite(suppliersOf(run).map(({ id }) => id), PAGE_MS);
+}
+
 async function create(hands: Hands, run: Run): Promise<void> {
   const buyer = buyerOf(run);
   await signIn(hands, buyer);
   await withFunds(hands, run.token, buyer, units(PRICES.at(-1) ?? "0"));
   hands.say("Filling in the RFQ");
-  await open(hands, "/rfqs/new");
-  for (const [name, value] of Object.entries(ORDER)) await type(name, value, PAGE_MS);
-  await invite(suppliersOf(run).map(({ id }) => id), PAGE_MS);
+  if (location.pathname !== "/rfqs/new" || !field("title")()) await open(hands, "/rfqs/new");
+  await draft(hands, run);
   await type("closesAt", deadline());
   hands.say("Sealing the RFQ and sending it to Stellar");
   await press(/^Create RFQ$/, PAGE_MS);
@@ -144,9 +159,9 @@ async function quote(hands: Hands, run: Run, path: string, facts: Fact[]): Promi
     const price = PRICES[i] ?? "4";
     await signIn(hands, supplier);
     await open(hands, path);
-    await withFunds(hands, run.token, supplier, units(ORDER.bond));
+    await withFunds(hands, run.token, supplier, units(TERMS.bond));
     if (location.pathname !== path) await open(hands, path);
-    hands.say(`${supplier.name} asks ${price} USDC`);
+    hands.say(`${supplier.name} asks ${formatUsdc(units(price))} USDC`);
     await type("price", price, PAGE_MS);
     await press(/^Review quote$/, PAGE_MS);
     await pause(READ_MS / 2);
@@ -190,6 +205,32 @@ async function deposits(hands: Hands, run: Run, path: string, facts: Fact[]): Pr
     await press(/^Get .* back$/, BALANCE_MS);
     await waitFor(text(/USDC is (back )?in your private balance/), STELLAR_MS);
   }
+}
+
+/** The buyer's quotes, open to it, and what an attempt needs of them. */
+async function targetOf(id: number, keys: CompanyKeys, wallet: Target["wallet"]): Promise<Target | null> {
+  const [rfq, bids, approved] = await Promise.all([reader.rfq(id), reader.bids(id), reader.approvedSuppliers()]);
+  const opened = await openBids(network, rfq, bids, approved, keys.encryptionSeed);
+  const [lowest, other] = opened
+    .flatMap(({ supplier, standing, secret }) => (standing === "valid" && secret ? [{ supplier, price: secret.price }] : []))
+    .toSorted((a, b) => (a.price < b.price ? -1 : a.price > b.price ? 1 : 0));
+  if (!lowest) return null;
+  return { keys, wallet, lowest, higher: other && other.price > lowest.price ? other.supplier : null };
+}
+
+/** Tries to cheat on the tour's own RFQ. Fails unless the contract refuses it for the reason it should. */
+export async function cheat(which: Cheat, hands: Hands, run: Run, id: number): Promise<void> {
+  let target: Target | null = null;
+  if (which !== "early") {
+    const buyer = buyerOf(run);
+    await signIn(hands, buyer);
+    const { wallet } = await openBalance(hands, buyer);
+    const keys = hands.session();
+    if (keys) target = await targetOf(id, keys, wallet);
+  }
+  hands.say(CHEATS[which].trying);
+  const answer = await attempt(which, id, target);
+  if (answer !== REFUSALS[which].code) throw new Error(`${which}: the contract answered ${String(answer)}`);
 }
 
 /** Does a step on the real pages, with their own fields and buttons. */

@@ -1,4 +1,5 @@
 import type { Loan } from "./api.ts";
+import type { Tried } from "./flow.ts";
 
 /** A tour under way. It lasts through reloads of its tab, like the session of its companies. */
 export interface Run extends Loan {
@@ -7,6 +8,10 @@ export interface Run extends Loan {
   /** How many RFQs there were before its own, to tell its own apart. */
   before: number | null;
   rfq: { id: number; closesAt: number } | null;
+  /** Goes from step to step on its own. */
+  auto: boolean;
+  /** The attempts to cheat already made on its RFQ. */
+  tried: Tried;
   /** Its companies were given back: what is left is looking. */
   over: boolean;
 }

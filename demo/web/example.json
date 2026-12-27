@@ -1,4 +1,61 @@
 {
   "contract": "CB7S2GK5ARHMCRCGTEHWT5Q7LBDQG37PBYTUDQOBMZWZQMQZSRDPUGBD",
-  "rfq": 8
+  "rfq": 8,
+  "suppliers": [
+    {
+      "id": "5d4f8086289b4bc33d42a92adde9d26874ed504d0265450c5bcd8c3b96e5e7f3",
+      "name": "Demo Supplier East"
+    },
+    {
+      "id": "40ed73ecd56005378a557422d7afb1a0671b23f72928cbf4f8c6ac73cff075e6",
+      "name": "Demo Supplier West"
+    }
+  ],
+  "facts": [
+    {
+      "kind": "created",
+      "supplier": null,
+      "transaction": "c0ff17a7667e9b7d5e53ce56aad3fa5fb0cb74726fec9439874571aafa6177a7"
+    },
+    {
+      "kind": "quoted",
+      "supplier": "40ed73ecd56005378a557422d7afb1a0671b23f72928cbf4f8c6ac73cff075e6",
+      "transaction": "7d2a24d658abc1659cd8a4320ff10b05c694df93cb6b9f60bb30c6b09a5ac03e"
+    },
+    {
+      "kind": "quoted",
+      "supplier": "5d4f8086289b4bc33d42a92adde9d26874ed504d0265450c5bcd8c3b96e5e7f3",
+      "transaction": "f2d97483805274ba013cb78dfdd8298a6fed01c14a73108ce2c047048f56daa7"
+    },
+    {
+      "kind": "opened",
+      "supplier": null,
+      "transaction": "8eed7ca057379a36f6e401cc19fed7a8f1a002ec3da95c3b6ffed8e8a1f775f4"
+    },
+    {
+      "kind": "awarded",
+      "supplier": null,
+      "transaction": "47b3d99e72cd938f0ec05fb56b11a1f5301e27f90f1855667c81fdb4db2fd4c9"
+    },
+    {
+      "kind": "paid",
+      "supplier": null,
+      "transaction": "47792da5c8abb86135af481f67b99d521d23783b29d3e95c3141fd3019634a93"
+    },
+    {
+      "kind": "refunded",
+      "supplier": "5d4f8086289b4bc33d42a92adde9d26874ed504d0265450c5bcd8c3b96e5e7f3",
+      "transaction": "75805484749fa00874696c4302fe4ad4b002bf6c63d14c70eff81880ade6c7ab"
+    },
+    {
+      "kind": "refunded",
+      "supplier": "40ed73ecd56005378a557422d7afb1a0671b23f72928cbf4f8c6ac73cff075e6",
+      "transaction": "47b24aee396601e1f9530bb2e367ce728c24721550af6a1af6a4351929e60b1d"
+    },
+    {
+      "kind": "signed",
+      "supplier": null,
+      "transaction": "702076f0953517ab2b1f76f553bade6beb778736e733b5a927886ff8d26c3ad8"
+    }
+  ]
 }
