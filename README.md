@@ -10,17 +10,30 @@ exact amount. No price is ever public.
 Two building blocks we created make this possible: a [private payment that a contract can demand](#committed-shielded-payment)
 and a [proof that the lowest quote won](#zk-award-proof).
 
+[![CI](https://github.com/JaDi03/terna/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JaDi03/terna/actions/workflows/ci.yml)
 *Running on Stellar Testnet.* [Guided demo](https://demo.terna.wipdev.xyz) · [Live app](https://terna.wipdev.xyz) · [How to run](#how-to-run) · [Private balances](#private-balances) · [Who sees what](#who-sees-what) ·
 [What happens if someone cheats](#what-happens-if-someone-cheats) · [Limits](#limits)
+
+## Who it is for
+
+Terna is for those who buy from approved suppliers, can pay them in USDC and have to show afterwards that the purchase was
+fair: a contractor with its subcontractors, a private company that answers to its partners or to an outside auditor, a team
+funded by grants or donors that already pays its suppliers in USDC. When quotes arrive by email, as PDFs or in a system the
+buyer runs, somebody on the buyer's side can read them early, and a supplier that loses has only the buyer's word. In one
+case in the United States, a project manager gave a bidder its rivals' prices, so it could
+[bid as high as possible and still win](https://www.justice.gov/sites/default/files/atr/legacy/2014/03/03/304133.pdf).
+
+With Terna nobody can read a price before the deadline, the contract checks who won, and anyone who is given the auditor's
+record can verify it. The winner is paid in USDC without showing its price to its competitors.
 
 ## A real purchase
 
 Say a clinic needs ten laptops and invites three suppliers, who quote 7,900, 8,200 and 8,500 USDC. The 7,900 quote has to
 win and be paid in full, no supplier can learn a rival's price, and the public never sees any of them.
 
-RFQ 8 went through those same steps on Testnet on December 26, 2026, with two quotes. We played every part ourselves,
-with test USDC. This is [its public page](https://terna.wipdev.xyz/rfqs/8), which shows who quoted and who won, with every
-price sealed:
+In Terna each purchase is a request for quote (RFQ). RFQ 8 went through those same steps on Testnet on December 26, 2026,
+with two quotes. We played every part ourselves, with test USDC. This is [its public page](https://terna.wipdev.xyz/rfqs/8),
+which shows who quoted and who won, with every price sealed:
 
 ![The public page of RFQ 8: paid, won by Demo Supplier East, with the maximum budget, the amount paid and both prices sealed](docs/images/rfq-8.png)
 
@@ -45,7 +58,7 @@ To see one happen, open the [guided demo](https://demo.terna.wipdev.xyz) and cho
 about five minutes, with no wallet to install, and tries to cheat three times. The real contract on Testnet refuses each
 attempt with its own error: `TooEarly`, `InvalidAwardProof` and `WrongPaymentNote`. A Stellar node runs the attempts against
 the contract without sending them, so they leave no transaction. The demo uses test companies, and its own server signs as
-the auditor.
+the auditor. It runs one purchase at a time: while someone else is using it, it offers RFQ 8 to look at instead.
 
 ## Private balances
 
@@ -75,6 +88,9 @@ as they are. Its web client we did have to change, so that an app can prepare a 
 | Which suppliers quoted, and who won | Readable | Readable | Readable |
 
 Invited suppliers can read what is being bought, and each one knows its own price. They never see the others.
+
+Each quote is sealed twice: a drand time lock outside, and inside it, encryption that only the buyer, the auditor and the
+supplier that sent it can open. So the public still cannot read a price once drand publishes its signature.
 
 ## What we created
 
@@ -127,7 +143,8 @@ drand-quicknet = { git = "https://github.com/JaDi03/terna" }
 | Quote late, or change a quote | The contract refuses it |
 | Award to a higher quote | The contract refuses it: there is no valid proof |
 | Pay less, or pay someone else | The contract refuses it |
-| Mark a good quote as invalid to leave it out | The contract cannot tell, so it holds that supplier's deposit until the auditor signs a ruling. A false mark is reported as `FRAUD DETECTED` and the deposit goes back to the supplier, as it does with no ruling 14 days after the deadline |
+| Mark a good quote as invalid to leave it out | The contract cannot tell, so the award stands and can be paid. The auditor reports it as `FRAUD DETECTED`. The contract holds that supplier's deposit until the auditor signs a ruling: after a false mark it goes back to the supplier, as it does with no ruling 14 days after the deadline |
+| Take a supplier off the approved list after it quoted | Only the admin of the contract can, which on Testnet is us, even after the prices open to the buyer. If it happens before the award, that quote no longer counts, even if it was the lowest. The award names that supplier on Stellar, and it can take its deposit back |
 | Back a quote with the deposit proof of another | The contract refuses it: each proof is [tied to one contract, one purchase and one supplier](docs/how-it-works.md#the-contract) |
 | See the prices and then cancel | The cancellation stays on Stellar and the auditor reports `FRAUD DETECTED` |
 
@@ -154,6 +171,10 @@ Chrome on Windows 10. To see that it works:
 To check our deployment without a browser, run `pnpm verify` after `pnpm install`. It needs no account and ends with
 `All 14 checks passed.`
 
+The quick tests need no account either: `pnpm test:client`, `pnpm test:server`, `pnpm test:web` and `pnpm test:demo` take
+about a minute in all, with internet. `cargo test --workspace --locked` needs [Rust](docs/development.md#the-contracts) and took
+5 minutes the first time. [Development](docs/development.md#check-the-code) has the tests of the circuit and the scripts.
+
 For agents and reviewers, [`llms.txt`](https://terna.wipdev.xyz/llms.txt) ([its file](apps/web/public/llms.txt)) sums up the
 contracts, the crates and the test commands.
 
@@ -170,10 +191,12 @@ Testnet, with their IDs in [`rfq.json`](deployments/testnet/rfq.json) and
 [`spp-deployments.json`](deployments/testnet/spp-deployments.json). The purchase contract is also in Stellar Registry as
 `unverified/terna-rfq` 0.1.0 ([published](https://stellar.expert/explorer/testnet/tx/5368dc4a956a8f66cc361eac2082671789a6bbd1094e8c56b8c41204af0298ef),
 [registered](https://stellar.expert/explorer/testnet/tx/404aa298e73c1f6a6be3b01f9f2f0a324251c06e697d3a3900db0ab76441448f)):
-that channel has no reviewer, and the build is not attested. The buyer can also seal a maximum
-price that suppliers never see, or cancel the purchase. Less visible, but also working:
+that channel has no reviewer, and the build is not attested. You can still check it: `stellar contract build --package terna-rfq`,
+with [Stellar CLI 30.1.0](docs/development.md#the-contracts), gives the deployed Wasm byte for byte (SHA-256 `c8500535…`).
 
-- **Two nodes have to agree** before a price is sealed, a quote is marked invalid, the winner is paid or the auditor signs.
+The buyer can also seal a maximum price that suppliers never see, or cancel the purchase. Less visible, but also working:
+
+- **Two Stellar RPC nodes have to agree** before a price is sealed, a quote is marked invalid, the winner is paid or the auditor signs.
   They belong to [different operators](docs/how-it-works.md#why-two-nodes).
 - **One-time accounts.** A company acts in each purchase from a new account with 0 XLM. Terna opens it and pays its fees.
 - **A recovery key** opens the same balance if the passkey is lost, also from a copy of Terna on your computer. Once the pool
@@ -191,7 +214,8 @@ price that suppliers never see, or cancel the purchase. Less visible, but also w
   does the audit of a purchase older than that. The public network nodes keep it for about 7 days. [On a server](docs/server.md)
   Terna keeps its own copy, and the audit page says when it relies on it. On your computer, `pnpm dev` asks Terna's public
   server for it.
-- Up to 10 suppliers per purchase, and from 1 to 10,000 USDC per quote.
+- Up to 10 suppliers per purchase, the size of the award circuit today. From 1 to 10,000 USDC per quote: the smallest and the
+  largest deposit that our Testnet pool accepts, which the purchase contract copies.
 
 ## Built with
 

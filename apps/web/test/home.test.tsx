@@ -4,6 +4,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import example from "../../../deployments/testnet/example.json" with { type: "json" };
 import type * as Chain from "../src/chain.ts";
 
+// Each test loads the whole page again, which takes a slow computer more than the usual 5 seconds
+vi.setConfig({ testTimeout: 30_000 });
+
 const show = async () => {
   vi.resetModules();
   const { Home } = await import("../src/pages/Home.tsx");

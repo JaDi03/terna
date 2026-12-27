@@ -33,8 +33,9 @@ it("says when it relies on the server's copy, and when a step can be missing", (
   }
 });
 
-it("leads from a signed audit to the page that verifies it", () => {
-  expect(show([step("signed")], true, false)).toContain('href="/verify"');
-  expect(show([step("signed")], true, false, example.rfq)).toContain(`href="/verify?rfq=${String(example.rfq)}"`);
+it("leads from a signed audit to the page that verifies it, and offers its record only where that page has it", () => {
+  const link = (id?: number) => /href="(\/verify[^"]*)"[^>]*>([^<]+)</.exec(show([step("signed")], true, false, id))?.slice(1);
+  expect(link()).toEqual(["/verify", "Verify an audit record"]);
+  expect(link(example.rfq)).toEqual([`/verify?rfq=${String(example.rfq)}`, "Verify the audit record of this RFQ"]);
   expect(show([step("paid")], true, false)).not.toContain("/verify");
 });
