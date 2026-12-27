@@ -12,6 +12,7 @@
   },
   "scripts": {
     "auditor-keys": "node scripts/auditor-keys.ts",
+    "verify": "node scripts/verify.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
