@@ -15,6 +15,29 @@ it("says which third-party files were changed, and under which license each fold
   for (const [, license] of served("award/NOTICE.txt").matchAll(/: \.\.\/(\S+)/g)) expect(served(license ?? "").length).toBeGreaterThan(1000);
 });
 
+it("gives language models the deployed contracts, commands that exist and links to files of this repository", () => {
+  const root = new URL("../../../", import.meta.url);
+  const text = served("llms.txt");
+  const read = (path: string) => readFileSync(new URL(path, root), "utf8");
+  const rfq = JSON.parse(read("deployments/testnet/rfq.json")) as {
+    contractId: string;
+    wasmSha256: string;
+    config: { pool: string; token: string; award_verifier: string };
+  };
+  const { pool, token, award_verifier } = rfq.config;
+  expect(new Set(text.match(/\bC[A-Z2-7]{55}\b/g))).toEqual(new Set([rfq.contractId, award_verifier, pool, token]));
+  expect(text.match(/\b[0-9a-f]{64}\b/g)).toEqual([rfq.wasmSha256]);
+
+  const { scripts } = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
+  const commands = [...text.matchAll(/^pnpm (?!install)(\S+)$/gm)].map(([, name]) => name);
+  expect(commands).toEqual(["verify", "setup:testnet", "demo"]);
+  expect(Object.keys(scripts)).toEqual(expect.arrayContaining(commands));
+
+  const files = [...text.matchAll(/blob\/main\/([^)]+)\)/g)].map(([, path]) => path ?? "");
+  expect(files).toHaveLength(6);
+  for (const path of files) expect(read(path).length, path).toBeGreaterThan(100);
+});
+
 /** The pool's circuit, and the one the SDK prepares for every company. */
 it.each(["policy_tx_2_2_gvk_T", "keyOwnership"])("serves the files of %s that the SDK checks", (name) => {
   const files = { r1cs: ".r1cs", "graph.bin": ".graph.bin", "proving_key.bin": "_proving_key.bin" };

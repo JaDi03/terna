@@ -1,0 +1,53 @@
+# Terna
+
+> Sealed-bid purchases between companies on Stellar. Nobody can open a quote before the deadline, the contract only awards the lowest quote among those the buyer did not mark as invalid, and it only accepts a private USDC payment of the exact amount. An auditor signs a verdict that anyone can check.
+
+Terna runs on Stellar Testnet only and has had no external audit. Its code is MIT, and the third-party parts keep their own licenses.
+
+## Contracts on Stellar Testnet
+
+- Purchase contract, `terna-rfq`: `CB7S2GK5ARHMCRCGTEHWT5Q7LBDQG37PBYTUDQOBMZWZQMQZSRDPUGBD`
+- SHA-256 of its Wasm: `c8500535b921aa4baaba7ff3558fe90da5b86a0d525631007c0932e89ec036b5`
+- Verifier of the award proof: `CBUL2JGJDHWJU4LDZWM5TVR65QC75TYIKFF47UXZ2V5CDEBEIKTEMLZT`
+- Private USDC pool, Stellar Private Payments by Nethermind: `CDTSA5Z3EW7Y35OJ2HIJT4PU2M2ICKWQXYJEBQQQMJGCCGHHOFD7KOLB`
+- USDC on Testnet, by Circle: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`
+
+## Crates for other Soroban contracts
+
+Both need `soroban-sdk` 30.1 or a later 30.x. They are installed from the repository, not from crates.io.
+
+- [committed-payment](https://github.com/JaDi03/terna/blob/main/contracts/committed-payment/README.md): lets a contract demand a private payment of an exact amount to an exact recipient, without learning the amount. `committed-payment = { git = "https://github.com/JaDi03/terna" }`
+- [drand-quicknet](https://github.com/JaDi03/terna/blob/main/contracts/drand-quicknet/README.md): checks a drand beacon inside a contract, to open something at a set time and not before. `drand-quicknet = { git = "https://github.com/JaDi03/terna" }`
+
+## Check it from a terminal
+
+You need Node 24 and pnpm 11.
+
+```bash
+git clone https://github.com/JaDi03/terna.git
+cd terna
+pnpm install
+pnpm verify
+```
+
+`pnpm verify` needs no key or account. It checks the contract's code, its settings and every transaction of a real purchase (RFQ 8) against Stellar, and ends with `All 14 checks passed.`
+
+```bash
+pnpm setup:testnet
+pnpm demo
+```
+
+`pnpm setup:testnet` runs once: it creates `.env` with a funded Testnet account and a free relayer key. `pnpm demo` opens the guided demo on http://localhost:5174, with no wallet and no passkey.
+
+## Pages
+
+- [Guided demo](https://demo.terna.wipdev.xyz): runs a new purchase in about five minutes and tries to cheat three times. The demo's own server signs as the auditor.
+- [RFQ 8](https://terna.wipdev.xyz/rfqs/8): a finished purchase, with every transaction and its award proof.
+- [Verify an audit record](https://terna.wipdev.xyz/verify?rfq=8): compares the record of RFQ 8 with the hash the auditor signed.
+
+## Docs
+
+- [README](https://github.com/JaDi03/terna/blob/main/README.md): what it does, who sees what, and its limits.
+- [How Terna works](https://github.com/JaDi03/terna/blob/main/docs/how-it-works.md): each role and the contract step by step.
+- [Deploy your own contracts](https://github.com/JaDi03/terna/blob/main/docs/deploy.md)
+- [Run it on a server](https://github.com/JaDi03/terna/blob/main/docs/server.md)
