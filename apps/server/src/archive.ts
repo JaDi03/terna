@@ -10,7 +10,7 @@ export type EventSource = Pick<rpc.Server, "getHealth" | "getLedgers" | "getEven
 
 const ledgerOf = (cursor: string) => Number(BigInt(cursor.split("-")[0] ?? 0) >> 32n);
 
-/** Copies what the contract says before the public RPC forgets it, about 7 days later. */
+/** Copies what a contract says before the public RPC forgets it, about 7 days later. */
 export class EventArchive {
   readonly #contract: string;
   readonly #store: Store;

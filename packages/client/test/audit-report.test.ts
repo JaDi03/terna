@@ -6,6 +6,7 @@ import { anchorMessage, writeFiles } from "../src/audit-report.ts";
 import { readDecision, type AuditResult, type Decision } from "../src/audit.ts";
 import * as events from "../src/events.ts";
 import { fromHex, toHex } from "../src/hex.ts";
+import { History } from "../src/history.ts";
 import { testnet } from "../src/network.ts";
 import { noteCommitment } from "../src/poseidon2.ts";
 import type { RfqView } from "../src/rfq.ts";
@@ -91,7 +92,7 @@ describe("the auditor's files", () => {
       const topic = [xdr.ScVal.scvSymbol("rfq_awarded"), nativeToScVal(3n, { type: "u64" })];
       const event = { topic, value, txHash: "tx", ledgerClosedAt: at.toISOString() } as Awaited<ReturnType<typeof events.firstEvent>>;
       vi.spyOn(events, "firstEvent").mockResolvedValueOnce(event);
-      const read = await readDecision(testnet, rfq);
+      const read = await readDecision(new History(testnet), { ...rfq, winner: low }, []);
       if (!read) throw new Error("no decision");
       expect(await proofIn(read)).toEqual({ ...proof, proves: "winner-is-lowest", among: [low, broken], transaction: "tx" });
     });
@@ -108,6 +109,28 @@ describe("the auditor's files", () => {
       expect(await proofIn({ outcome: "expired" })).toBeNull();
       expect(await proofIn({ outcome: "cancelled" })).toBeNull();
     });
+  });
+
+  it("rest on no decision the contract could not have taken", async () => {
+    const [won, other] = [supplier, "dd".repeat(32)];
+    const ids = (list: string[]) => list.map((id) => Buffer.from(fromHex(id)));
+    const read = async (winner: string, invalid: string[], delisted: string[], bond: "Held" | "Invalid" = "Held") => {
+      const value = nativeToScVal(
+        { delisted: ids(delisted), invalid: ids(invalid), winner: ids([winner])[0] },
+        { type: { delisted: ["symbol"], invalid: ["symbol"], winner: ["symbol"] } },
+      );
+      const event = { value, txHash: "tx", ledgerClosedAt: at.toISOString() } as Awaited<ReturnType<typeof events.firstEvent>>;
+      vi.spyOn(events, "firstEvent").mockResolvedValueOnce(event);
+      return readDecision(new History(testnet), rfq, [{ supplier: won, bond: "Held" }, { supplier: other, bond }]);
+    };
+    expect(await read(won, [], [])).not.toBeNull();
+    expect(await read(won, [other], [], "Invalid")).toMatchObject({ invalid: [other] });
+    // The auditor rejected that mark, so the deposit is held again. The false mark has to stay in the audit
+    expect(await read(won, [other], [])).toMatchObject({ invalid: [other] });
+    expect(await read(other, [], [])).toBeNull();
+    expect(await read(won, [won], [])).toBeNull();
+    expect(await read(won, [], [won])).toBeNull();
+    expect(await read(won, [], [], "Invalid")).toBeNull();
   });
 
   it("are signed with their number, so an old signature does not count again", async () => {

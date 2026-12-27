@@ -47,6 +47,8 @@ const SUPPLIER_LIST = 500;
 const STRAY_LIST = 50;
 const EVENT_PAGE = 500;
 const EVENT_ID = /^[0-9]{19}-[0-9]{10}$/;
+/** One value of the contract, in base64. */
+const TOPIC = /^[A-Za-z0-9+/]{4,120}={0,2}$/;
 const HEX_32 = /^[0-9a-f]{64}$/;
 const HEX_64 = /^[0-9a-f]{128}$/;
 const UNITS = /^(0|[1-9][0-9]{0,77})$/;
@@ -224,12 +226,14 @@ export function createApp(services: Services): Hono {
   // Anyone can ask to be a supplier: the list always has room for the approved ones
   app.get("/api/suppliers", async (c) => c.json({ suppliers: store.suppliers(SUPPLIER_LIST, await approvedSuppliers()) }));
 
-  // What the contract said, for when the public RPC has forgotten it. `after` is the id of the last event read
+  // What the contract or its pool said, for when the public RPC has forgotten it. `about` is the RFQ, supplier or note
+  // of the events, and `after` the id of the last one read
   app.get("/api/events", (c) => {
-    const after = c.req.query("after") ?? "";
-    if (after && !EVENT_ID.test(after)) return invalid(c);
-    const { since = null, until = null } = store.archive(contract) ?? {};
-    return c.json({ since, until, events: store.events(contract, after, EVENT_PAGE) });
+    const { contract: asked = contract, about, after = "" } = c.req.query();
+    if (asked !== contract && asked !== pool) return c.json({ error: "not found" }, 404);
+    if ((after && !EVENT_ID.test(after)) || (about !== undefined && !TOPIC.test(about))) return invalid(c);
+    const { since = null, until = null } = store.archive(asked) ?? {};
+    return c.json({ contract: asked, since, until, events: store.events(asked, after, EVENT_PAGE, about) });
   });
 
   // The bootnode's own limit would see everyone behind the proxy as one client. Its other method asks the public RPC

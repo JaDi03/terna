@@ -1,7 +1,8 @@
 import { AuditSigner, Awarder, BidSubmitter, ContractCaller, RfqCreator, RfqReader, Settler, TernaServer, testnet, Withdrawer } from "@terna/client";
 import { Withdrawals } from "./session/withdrawals.ts";
 
-export const network = testnet;
+/** This page's own server keeps the events the network forgets. */
+export const network = { ...testnet, archiveUrl: "" };
 export const reader = new RfqReader(network);
 export const server = new TernaServer(network);
 export const auditSigner = new AuditSigner(network, reader, server);

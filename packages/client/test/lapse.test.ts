@@ -8,7 +8,8 @@ import { bidContext, sealBid } from "../src/bid-envelope.ts";
 import { sealCeiling, type SealedCeiling } from "../src/ceiling.ts";
 import * as drandModule from "../src/drand.ts";
 import * as events from "../src/events.ts";
-import { fromHex } from "../src/hex.ts";
+import { fromHex, toHex } from "../src/hex.ts";
+import { History } from "../src/history.ts";
 import { awardEnds, readLapse } from "../src/lapse.ts";
 import { testnet } from "../src/network.ts";
 import { noteCommitment } from "../src/poseidon2.ts";
@@ -22,15 +23,17 @@ const since = vi.spyOn(events, "eventsSince");
 const first = vi.spyOn(events, "firstEvent");
 const remembers = vi.spyOn(events, "remembersSince");
 type Event = Awaited<ReturnType<typeof events.eventsSince>>[number];
-const change = (name: string, afterEnd: number) =>
-  ({ topic: [xdr.ScVal.scvSymbol(name)], ledgerClosedAt: new Date(awardEnds({ closesAt }).getTime() + afterEnd).toISOString() }) as Event;
+const change = (name: string, afterEnd: number) => {
+  const ledgerClosedAt = new Date(awardEnds({ closesAt }).getTime() + afterEnd).toISOString();
+  return { id: ledgerClosedAt, topic: [xdr.ScVal.scvSymbol(name)], ledgerClosedAt } as Event;
+};
 
 describe("whether a supplier was approved when time ran out", () => {
   const approved = async (now: boolean, changes: Event[], remembered = true) => {
     since.mockResolvedValue(changes);
     remembers.mockResolvedValue(remembered);
     const reader = { approvedSuppliers: () => Promise.resolve(now ? [supplier] : []) };
-    return (await readLapse(testnet, reader, { closesAt }, [{ supplier }])).approved.get(supplier);
+    return (await readLapse(new History(testnet), reader, { closesAt }, [{ supplier }])).approved.get(supplier);
   };
 
   it("follows what the operator did since", async () => {
@@ -117,6 +120,57 @@ describe("auditing an RFQ that ran out of time", { timeout: 20_000 }, () => {
       expect(text).toContain('"verdict": "FRAUD DETECTED"');
     }
     expect(files?.record).not.toContain("50000000");
+  });
+
+  it("reads the end of an RFQ from the server's copy once the network has forgotten it, and says so", async () => {
+    expire(true);
+    const event = await events.firstEvent(network, "", [], new Date());
+    if (!event) throw new Error("no event");
+    first.mockResolvedValue(null);
+    remembers.mockResolvedValue(false);
+    vi.spyOn(events, "memoryStart").mockResolvedValue(50);
+    const [known, before] = [network, rfq];
+    const signature = toHex(await drandModule.closeSignature(rfq.drandRound));
+    const until = { now: 60 };
+    const topics = event.topic.map((part) => part.toXdr("base64"));
+    const kept = { id: "1", ledger: 40, closedAt: event.ledgerClosedAt, transaction: "tx", topics, value: event.value.toXdr("base64") };
+    const real = globalThis.fetch;
+    const ask = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.hostname !== "copy.test") return real(input, init);
+      const contract = url.searchParams.get("contract");
+      const about = url.searchParams.get("about");
+      const found = contract === network.rfqContract ? [kept].filter(({ topics }) => topics[1] === about) : [];
+      return Promise.resolve(Response.json({ contract, since: new Date(0), until: until.now, events: found }));
+    });
+    try {
+      expect(await audit()).toEqual({ verdict: "incomplete", findings: [], files: null });
+      network = { ...known, archiveUrl: "https://copy.test" };
+      const { result, files, copied } = await auditFromChain(network, reader, viewKey, 9);
+      expect([result.verdict, copied]).toEqual(["fraud", true]);
+      expect(files?.record).toContain('"outcome": "expired"');
+      // A copy that stopped before the network's memory starts proves nothing about the supplier list
+      until.now = 48;
+      expect((await audit()).verdict).toBe("incomplete");
+
+      // An award nobody paid: the silence of the pool's copy is what proves it
+      const value = nativeToScVal({ winner: Buffer.from(fromHex(supplier)), invalid: [], delisted: [] }, { type: { winner: ["symbol"], invalid: ["symbol"], delisted: ["symbol"] } });
+      Object.assign(kept, { topics: [xdr.ScVal.scvSymbol("rfq_awarded").toXdr("base64"), topics[1]], value: value.toXdr("base64") });
+      rfq = { ...rfq, phase: "awarded", winner: supplier, closesAt: new Date(closesAt.getTime() - 7 * DAY), drandSignature: signature };
+      kept.closedAt = closesAt.toISOString();
+      const unpaid = async () => {
+        const { result, files, copied } = await auditFromChain(network, reader, viewKey, 9);
+        return [result.verdict, result.findings.map(({ kind }) => kind), files !== null, copied];
+      };
+      until.now = 60;
+      expect(await unpaid()).toEqual(["fraud", ["unpaid"], true, true]);
+      until.now = 48;
+      expect(await unpaid()).toEqual(["incomplete", [], false, true]);
+    } finally {
+      rfq = before;
+      network = known;
+      ask.mockRestore();
+    }
   });
 
   it("passes when the only bid was from a supplier removed in time", async () => {

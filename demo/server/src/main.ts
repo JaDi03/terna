@@ -21,9 +21,11 @@ const dataDir = process.env.DATA_DIR ?? "data";
 mkdirSync(dataDir, { recursive: true });
 
 const { set, treasury, auditor } = config;
-const reader = new RfqReader(testnet);
+const archiveUrl = process.env.TERNA_URL ?? "http://127.0.0.1:8787";
+const network = { ...testnet, archiveUrl };
+const reader = new RfqReader(network);
 // The auditor's signatures go out through Terna's own server, which pays their network fee
-const signer = new AuditSigner(testnet, reader, new TernaServer(testnet, process.env.TERNA_URL ?? "http://127.0.0.1:8787"));
+const signer = new AuditSigner(network, reader, new TernaServer(network, archiveUrl));
 
 const app = createDemo({
   set,

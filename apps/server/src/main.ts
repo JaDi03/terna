@@ -69,4 +69,4 @@ void new Closer({
   relay,
 }).run();
 
-void new EventArchive(testnet.rfqContract, store, chain).run();
+for (const contract of [testnet.rfqContract, testnet.poolContract]) void new EventArchive(contract, store, chain).run();

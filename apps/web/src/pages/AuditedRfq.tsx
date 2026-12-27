@@ -88,7 +88,7 @@ export function AuditedRfq({ id, desk }: Props) {
       </>
     );
   }
-  const { rfq, result, payment, ceiling, files, anchored, name } = audit.value;
+  const { rfq, result, payment, ceiling, files, anchored, name, copied } = audit.value;
   const { label, meaning } = VERDICTS[result.verdict];
   const waiting = result.bids.filter(({ bond }) => bond === "Invalid");
   return (
@@ -96,6 +96,12 @@ export function AuditedRfq({ id, desk }: Props) {
       <h2>RFQ {id}</h2>
       <p className={`verdict verdict--${result.verdict}`}>{label}</p>
       <p className="lead">{meaning}</p>
+      {copied && (
+        <p>
+          Stellar's public nodes keep events for about 7 days. What this audit needs from before that comes from the copy
+          Terna's server keeps, so for it the audit relies on that server.
+        </p>
+      )}
       {result.findings.length > 0 && (
         <ul className="findings">
           {result.findings.map(({ kind, supplier }) => (
@@ -182,7 +188,7 @@ function Payment({ rfq, payment, winner }: { rfq: RfqView; payment: PoolPayment 
         <h3>Payment</h3>
         <p>
           {rfq.phase === "paid"
-            ? "The contract says it is paid, but the network no longer shows the payment."
+            ? "The contract says it is paid, but the payment can no longer be read."
             : `No payment to ${winner} is in the pool yet.`}
         </p>
       </section>

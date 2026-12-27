@@ -486,13 +486,35 @@ describe("the contract's history", () => {
     (await (await app.request(`/api/events${query}`)).json()) as { since: string | null; until: number | null; events: { id: string }[] };
 
   it("comes in pages and says how much of it is there", async () => {
-    expect(await read()).toEqual({ since: null, until: null, events: [] });
+    expect(await read()).toEqual({ contract: CONTRACT, since: null, until: null, events: [] });
     const all = Array.from({ length: 501 }, (_, i) => event(i));
     store.saveEvents(CONTRACT, { since: "2026-01-01T00:00:00Z", until: 501, cursor: "x" }, all);
     store.saveEvents(OTHER_CONTRACT, { since: "2025-01-01T00:00:00Z", until: 9, cursor: "x" }, [event(900)]);
     const first = await read();
-    expect(first).toEqual({ since: "2026-01-01T00:00:00Z", until: 501, events: all.slice(0, 500) });
+    expect(first).toEqual({ contract: CONTRACT, since: "2026-01-01T00:00:00Z", until: 501, events: all.slice(0, 500) });
     expect((await read(`?after=${first.events.at(-1)?.id ?? ""}`)).events).toEqual([all[500]]);
+  });
+
+  it("finds the events about one RFQ, supplier or note, in the contract or in its pool", async () => {
+    const state = { since: "2026-01-01T00:00:00Z", until: 9, cursor: "x" };
+    const about = (i: number, second: string) => ({ ...event(i), topics: ["AAAA", second, "CCCC"] });
+    store.saveEvents(CONTRACT, state, [event(1), about(2, "BB+/"), about(3, "DDDD"), about(4, "BB+/")]);
+    store.saveEvents(POOL, { ...state, until: 8 }, [about(5, "BB+/")]);
+    const ids = async (query: Record<string, string>) => {
+      const { until, events } = await read(`?${new URLSearchParams(query).toString()}`);
+      return [until, events.map(({ id }) => Number(id.slice(0, 19)))];
+    };
+    expect(await ids({ about: "BB+/" })).toEqual([9, [2, 4]]);
+    expect(await ids({ about: "BB+/", after: event(2).id })).toEqual([9, [4]]);
+    expect(await ids({ contract: POOL, about: "BB+/" })).toEqual([8, [5]]);
+    expect(await ids({ about: "EEEE" })).toEqual([9, []]);
+  });
+
+  it("answers about no other contract, and takes nothing that is not a value of one", async () => {
+    expect((await app.request(`/api/events?contract=${OTHER_CONTRACT}`)).status).toBe(404);
+    for (const about of ["", "' OR 1=1", "A".repeat(200)]) {
+      expect((await app.request(`/api/events?about=${encodeURIComponent(about)}`)).status).toBe(400);
+    }
   });
 
   it("refuses a place that is not one of its own", async () => {

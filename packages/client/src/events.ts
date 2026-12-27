@@ -10,6 +10,12 @@ const OLDEST_MARGIN = 10;
 const ledgerOf = (cursor: string) => Number(BigInt(cursor.split("-")[0] ?? 0) >> 32n);
 
 type Event = rpc.Api.EventResponse;
+type Filters = rpc.Api.EventFilter[];
+
+const filtersOf = (contract: string, topics: xdr.ScVal[][]): Filters => {
+  const encoded = topics.map((topic) => topic.map((part) => part.toXdr("base64")));
+  return [{ type: "contract", contractIds: [contract], topics: encoded }];
+};
 
 /** Up to `most` events with one of `topics` since `since`, oldest first. The RPC remembers about 7 days. */
 export async function eventsSince(
@@ -21,15 +27,27 @@ export async function eventsSince(
   now = Date.now(),
 ): Promise<Event[]> {
   const server = connect(network);
-  const encoded = topics.map((topic) => topic.map((part) => part.toXdr("base64")));
-  const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [contract], topics: encoded }];
   const { oldestLedger, latestLedger } = await server.getHealth();
   const back = Math.ceil(Math.max(now - since.getTime(), 0) / SHORTEST_LEDGER_MS);
-  let page = await server.getEvents({
-    startLedger: Math.max(oldestLedger + OLDEST_MARGIN, latestLedger - back),
-    filters,
-    limit: most,
-  });
+  return collect(server, Math.max(oldestLedger + OLDEST_MARGIN, latestLedger - back), filtersOf(contract, topics), most);
+}
+
+/** Up to `most` events whose second topic is `about`, of all the RPC remembers, oldest first. */
+export async function eventsAbout(
+  network: Pick<Network, "rpcUrl">,
+  contract: string,
+  about: xdr.ScVal,
+  most: number,
+): Promise<Event[]> {
+  const server = connect(network);
+  const { oldestLedger } = await server.getHealth();
+  const key = about.toXdr("base64");
+  const filters: Filters = [{ type: "contract", contractIds: [contract], topics: [["*", key], ["*", key, "*"]] }];
+  return collect(server, oldestLedger + OLDEST_MARGIN, filters, most);
+}
+
+async function collect(server: rpc.Server, startLedger: number, filters: Filters, most: number): Promise<Event[]> {
+  let page = await server.getEvents({ startLedger, filters, limit: most });
   const events = [...page.events];
   // Each answer covers some ledgers; the cursor says how far it got
   while (events.length < most && ledgerOf(page.cursor) < page.latestLedger) {
@@ -59,6 +77,10 @@ export async function remembersSince(network: Pick<Network, "rpcUrl">, since: Da
   const closed = ledgers[0]?.ledgerCloseTime;
   return closed !== undefined && Number(closed) * 1000 <= since.getTime();
 }
+
+/** The first ledger these searches read. Whatever is older has to come from somewhere else. */
+export const memoryStart = async (network: Pick<Network, "rpcUrl">): Promise<number> =>
+  (await connect(network).getHealth()).oldestLedger + OLDEST_MARGIN;
 
 const PAGE = 1000;
 
