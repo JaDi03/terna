@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import example from "../example.json" with { type: "json" };
 import { flowOf } from "../src/flow.ts";
-import type { Fact } from "../src/progress.ts";
+import type { Fact, Stand } from "../src/progress.ts";
 
 const fact = (kind: Fact["kind"], supplier: string | null = null): Fact => ({ kind, supplier, transaction: `tx-${kind}` });
-const states = (...args: Parameters<typeof flowOf>) => flowOf(...args).map(({ state }) => state);
+const states = (facts: Fact[], stand: Stand, invited: number) => flowOf(facts, stand, invited, null).map(({ state }) => state);
 
 describe("the diagram", () => {
   it("marks a part done only when the contract announced it", () => {
@@ -15,18 +15,23 @@ describe("the diagram", () => {
     expect(states(quoted, "wait", 2)).toEqual(["done", "done", "working", "todo", "todo", "todo"]);
     const all = [...quoted, fact("opened"), fact("awarded"), fact("paid"), fact("signed")];
     expect(states(all, "deposits", 2)).toEqual(Array(6).fill("done"));
-    expect(flowOf(all, "deposits", 2)[4]).toMatchObject({ name: "Private Pool", note: "Winner paid", transaction: "tx-paid" });
+    expect(flowOf(all, "deposits", 2, null)[4]).toMatchObject({ name: "Private Pool", note: "Winner paid", transaction: "tx-paid" });
   });
 
   it("counts the quotes while one is missing, and goes on without it once it cannot come", () => {
     const one = [fact("created"), fact("quoted", "a")];
-    expect(flowOf(one, "quote", 2)[1]).toMatchObject({ state: "working", note: "1 of 2 sealed", transaction: null });
-    expect(flowOf(one, "wait", 2)[1]).toMatchObject({ state: "done" });
+    expect(flowOf(one, "quote", 2, null)[1]).toMatchObject({ state: "working", note: "1 of 2 sealed", transaction: null });
+    expect(flowOf(one, "wait", 2, null)[1]).toMatchObject({ state: "done" });
   });
 
-  it("shows a refusal on its part, and never one the contract did not give", () => {
-    const blocked = flowOf([fact("created")], "wait", 2, { early: "blocked", higher: "unanswered" }).map((node) => node.blocked);
-    expect(blocked).toEqual([null, null, "early", null, null, null]);
+  it("announces each security test on its part before it is made, and then says how it ended", () => {
+    const tests = (...args: Parameters<typeof flowOf>) => flowOf(...args).flatMap(({ test }) => (test ? [test.state] : []));
+    const created = [fact("created")];
+    expect(tests(created, "quote", 2, {})).toEqual(["planned", "planned", "planned"]);
+    expect(tests(created, "wait", 2, {}, "early")).toEqual(["running", "planned", "planned"]);
+    expect(tests(created, "award", 2, { early: "passed", higher: "unanswered", less: "failed" })).toEqual(["passed", "unanswered", "failed"]);
+    expect(tests([...created, fact("opened")], "award", 2, {})).toEqual(["skipped", "planned", "planned"]);
+    expect(tests(created, "wait", 2, null)).toEqual([]);
   });
 
   it("starts with a purchase that is complete", () => {

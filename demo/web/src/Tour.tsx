@@ -4,36 +4,52 @@ import { useNavigate } from "react-router";
 import example from "../example.json" with { type: "json" };
 import { REFUSALS, type Cheat } from "./cheats.ts";
 import { Flow } from "./Flow.tsx";
-import { flowOf, type FlowNode, type Tried } from "./flow.ts";
+import { flowOf, type FlowNode, type TestResult, type Tried } from "./flow.ts";
 import { suppliersWith, type Fact } from "./progress.ts";
 import { useTour } from "./useTour.ts";
-import { AGAIN, CHEATS, FACTS, WORDS } from "./words.ts";
+import { AGAIN, FACTS, testName, TESTS, WORDS } from "./words.ts";
 
 /** A finished purchase, with its transactions as the contract announced them. Public nodes forget events in days. */
-const EXAMPLE = example.contract === network.rfqContract ? { ...example, facts: example.facts as Fact[], path: `/rfqs/${String(example.rfq)}` } : null;
+const EXAMPLE = example.contract === network.rfqContract ? { ...example, facts: example.facts as Fact[], path: `/rfqs/${String(example.rfq)}`, name: `RFQ ${String(example.rfq)}` } : null;
 
 const clock = (ms: number) => {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
+const ALL_TESTS = Object.keys(TESTS) as Cheat[];
+
+/** What a security test tries and how it ended: green is the contract doing its job. */
+function TestLine({ cheat, result }: { cheat: Cheat; result: TestResult | null }) {
+  const { trying, passed } = TESTS[cheat];
+  const said = {
+    passed: `✓ Test passed: ${passed} (${REFUSALS[cheat].name})`,
+    failed: `${testName(cheat)} failed: the contract did not block it`,
+    unanswered: `${testName(cheat)}: the network gave no answer. The purchase goes on.`,
+  };
+  return <span className={`test test--${result ?? "running"}`}>{result ? said[result] : `${testName(cheat)}: ${trying} (should be blocked)`}</span>;
+}
+
 interface BarProps {
   title: string;
   nodes: FlowNode[] | null;
+  /** The purchase in the diagram, when it is not the one under way. */
+  of?: string;
   actions: ReactNode;
   children: ReactNode;
   kind?: "start" | "auto" | "over";
 }
 
-function Bar({ title, nodes, actions, children, kind }: BarProps) {
+function Bar({ title, nodes, of, actions, children, kind }: BarProps) {
   return (
     <aside className={`tour${kind ? ` tour--${kind}` : ""}`} aria-label="Guided tour">
       <div className="tour__text">
+        {kind === "start" && <p className="tour__label">LIVE TESTNET DEMO</p>}
         <h2>{title}</h2>
         {children}
       </div>
       <div className="tour__actions">{actions}</div>
-      {nodes && <Flow nodes={nodes} />}
+      {nodes && <Flow nodes={nodes} of={of} />}
     </aside>
   );
 }
@@ -42,15 +58,18 @@ interface TransactionsProps {
   facts: Fact[];
   suppliers: { id: string; name: string }[];
   tried?: Tried;
-  open?: boolean;
+  of?: string;
 }
 
-function Transactions({ facts, suppliers, tried = {}, open = false }: TransactionsProps) {
+function Transactions({ facts, suppliers, tried = {}, of }: TransactionsProps) {
   if (facts.length === 0) return null;
-  const blocked = (Object.keys(CHEATS) as Cheat[]).filter((cheat) => tried[cheat] === "blocked");
+  const passed = ALL_TESTS.filter((cheat) => tried[cheat] === "passed");
   return (
-    <details className="tour__details" open={open}>
-      <summary>{facts.length === 1 ? "1 transaction on Stellar" : `${String(facts.length)} transactions on Stellar`}</summary>
+    <details className="tour__details">
+      <summary>
+        {of && `${of}: `}
+        {facts.length === 1 ? "1 transaction on Stellar" : `${String(facts.length)} transactions on Stellar`}
+      </summary>
       <ul>
         {facts.map(({ kind, supplier, transaction }) => (
           <li key={transaction + kind}>
@@ -61,13 +80,13 @@ function Transactions({ facts, suppliers, tried = {}, open = false }: Transactio
           </li>
         ))}
       </ul>
-      {blocked.length > 0 && (
+      {passed.length > 0 && (
         <>
-          <p>The contract refused these attempts when they were simulated against it, so they have no transaction:</p>
+          <p>Security tests are simulated against the contract, which blocks them, so they have no transaction:</p>
           <ul>
-            {blocked.map((cheat) => (
+            {passed.map((cheat) => (
               <li key={cheat}>
-                {CHEATS[cheat].name}: <span className="flow__blocked">{REFUSALS[cheat].name}</span>
+                {TESTS[cheat].name}: <span className="test--passed">✓ {REFUSALS[cheat].name}</span>
               </li>
             ))}
           </ul>
@@ -84,7 +103,7 @@ const Problem = ({ children }: { children: string }) => (
 );
 
 export function Tour() {
-  const { run, facts, stand, doing, refused, problem, busy, lost, now, left, begin, act, another, leave } = useTour();
+  const { run, facts, stand, doing, test, problem, busy, lost, now, left, begin, act, another, leave } = useTour();
   const navigate = useNavigate();
 
   if (!run) {
@@ -95,14 +114,23 @@ export function Tour() {
     );
     const go = (
       <button type="button" className={busy && EXAMPLE ? "tour__link" : "tour__button"} disabled={doing !== null} onClick={() => void begin(true)}>
-        {doing ? "Starting…" : busy || problem ? "Try again" : "Run live purchase"}
+        {doing ? (
+          "Starting…"
+        ) : busy || problem ? (
+          "Try again"
+        ) : (
+          <>
+            <span aria-hidden="true">▶&#xFE0E;</span> Run live demo
+          </>
+        )}
       </button>
     );
     return (
       <Bar
-        title={busy ? "Someone else is running a purchase" : EXAMPLE ? `RFQ ${String(EXAMPLE.rfq)}, a real purchase on Stellar Testnet` : "Run a real purchase on Stellar Testnet"}
+        title={busy ? "Someone else is running the demo" : "Watch a real purchase run by itself: 5 minutes, no wallet"}
         kind="start"
-        nodes={EXAMPLE && flowOf(EXAMPLE.facts, "done", EXAMPLE.suppliers.length)}
+        nodes={EXAMPLE && flowOf(EXAMPLE.facts, "done", EXAMPLE.suppliers.length, null)}
+        {...(EXAMPLE && { of: EXAMPLE.name })}
         actions={
           <>
             {busy && EXAMPLE ? see : go}
@@ -117,12 +145,21 @@ export function Tour() {
           </>
         }
       >
-        <p>
-          {busy
-            ? `The tour lends its test companies to one person at a time, for about six minutes.${EXAMPLE ? ` Meanwhile, look at RFQ ${String(EXAMPLE.rfq)}, already paid and audited.` : ""}`
-            : "One click runs your own: every step in the app below, and three attempts to cheat. It takes about six minutes, with no wallet, passkey or funds."}
-        </p>
-        {EXAMPLE && <Transactions facts={EXAMPLE.facts} suppliers={EXAMPLE.suppliers} />}
+        {busy ? (
+          <p>
+            The demo lends its test companies to one person at a time, for about five minutes.
+            {EXAMPLE && ` Meanwhile, look at RFQ ${String(EXAMPLE.rfq)}, already paid and audited.`}
+          </p>
+        ) : (
+          <p className="tour__plan">
+            <span>A buyer seals an RFQ, two suppliers send encrypted quotes, and the contract blocks 3 cheating attempts live. </span>
+            <span>
+              The winner is paid in private (0 public USDC) and the auditor signs PASS.
+              {EXAMPLE && ` RFQ ${String(EXAMPLE.rfq)}, below, is already finished: inspect it.`}
+            </span>
+          </p>
+        )}
+        {EXAMPLE && <Transactions facts={EXAMPLE.facts} suppliers={EXAMPLE.suppliers} of={EXAMPLE.name} />}
         <Problem>{problem}</Problem>
       </Bar>
     );
@@ -145,7 +182,8 @@ export function Tour() {
   }
 
   const invited = run.companies.filter(({ role }) => role === "supplier").length;
-  const nodes = flowOf(facts, stand, invited, run.tried);
+  const nodes = flowOf(facts, stand, invited, run.tried, test?.cheat);
+  const passed = ALL_TESTS.filter((cheat) => run.tried[cheat] === "passed").length;
   // In another tab: the page below is where the purchase goes on
   const see = EXAMPLE && (
     <a className="tour__link" href={EXAMPLE.path} target="_blank" rel="noreferrer">
@@ -169,7 +207,11 @@ export function Tour() {
         }
       >
         <p>Below is what everyone else sees: who took part and who won, with no price.</p>
-        <Transactions facts={facts} suppliers={run.companies} tried={run.tried} open />
+        <p className={passed === ALL_TESTS.length ? "test--passed" : undefined}>
+          {passed === ALL_TESTS.length && "✓ "}
+          {passed} of {ALL_TESTS.length} security tests passed{passed === ALL_TESTS.length && ": the contract blocked every attempt to cheat"}.
+        </p>
+        <Transactions facts={facts} suppliers={run.companies} tried={run.tried} />
       </Bar>
     );
   }
@@ -220,8 +262,10 @@ export function Tour() {
         </>
       }
     >
-      {refused && CHEATS[refused].step === stand ? (
-        <p className="tour__refused">{CHEATS[refused].blocked}</p>
+      {test ? (
+        <p role="status">
+          <TestLine {...test} />
+        </p>
       ) : (
         <p className="tour__line">
           {words.line}

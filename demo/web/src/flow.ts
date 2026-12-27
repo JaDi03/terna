@@ -1,8 +1,9 @@
 import type { Cheat } from "./cheats.ts";
 import { suppliersWith, type Fact, type Stand, type Step } from "./progress.ts";
 
-/** How an attempt to cheat ended: refused by the contract, or without an answer from it. */
-export type Tried = Partial<Record<Cheat, "blocked" | "unanswered">>;
+/** How a security test ended. It passes when the contract blocks the attempt, and fails when it would let it through. */
+export type TestResult = "passed" | "failed" | "unanswered";
+export type Tried = Partial<Record<Cheat, TestResult>>;
 
 export interface FlowNode {
   name: string;
@@ -10,7 +11,8 @@ export interface FlowNode {
   state: "todo" | "working" | "done";
   note: string;
   transaction: string | null;
-  blocked: Cheat | null;
+  /** The security test made on this part. */
+  test: { cheat: Cheat; state: "planned" | "running" | "skipped" | TestResult } | null;
 }
 
 const NODES: { name: string; step: Step; fact: Fact["kind"]; todo: string; done: string; cheat?: Cheat }[] = [
@@ -22,8 +24,8 @@ const NODES: { name: string; step: Step; fact: Fact["kind"]; todo: string; done:
   { name: "Auditor", step: "audit", fact: "signed", todo: "Signs the verdict", done: "Verdict signed" },
 ];
 
-/** The six parts of a purchase, from what the contract announced and the step under way. */
-export function flowOf(facts: Fact[], stand: Stand, invited: number, tried: Tried = {}): FlowNode[] {
+/** The six parts of a purchase, from what the contract announced and the step under way. `tried` is null for one without tests. */
+export function flowOf(facts: Fact[], stand: Stand, invited: number, tried: Tried | null, testing: Cheat | null = null): FlowNode[] {
   return NODES.map(({ name, step, fact, todo, done, cheat }) => {
     const found = facts.filter(({ kind }) => kind === fact);
     const quotes = suppliersWith(facts, "quoted").length;
@@ -35,7 +37,7 @@ export function flowOf(facts: Fact[], stand: Stand, invited: number, tried: Trie
       state: isDone ? "done" : step === stand ? "working" : "todo",
       note: isDone ? done : partial && quotes > 0 ? `${String(quotes)} of ${String(invited)} sealed` : todo,
       transaction: isDone ? (found.at(-1)?.transaction ?? null) : null,
-      blocked: cheat && tried[cheat] === "blocked" ? cheat : null,
+      test: cheat && tried ? { cheat, state: tried[cheat] ?? (testing === cheat ? "running" : isDone ? "skipped" : "planned") } : null,
     };
   });
 }

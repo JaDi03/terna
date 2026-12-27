@@ -70,24 +70,11 @@ export const FACTS: Record<Fact["kind"], string> = {
   cancelled: "RFQ cancelled",
 };
 
-/** `step` is when it is tried, `trying` shows while it is made, `blocked` once the contract refused it, `name` in the list. */
-export const CHEATS: Record<Cheat, { step: Step; name: string; trying: string; blocked: string }> = {
-  early: {
-    step: "wait",
-    name: "Open the quotes early",
-    trying: "Cheating: opening the quotes early",
-    blocked: "Someone tried to open the quotes before the deadline, and the contract refused.",
-  },
-  higher: {
-    step: "award",
-    name: "Award to the higher price",
-    trying: "Cheating: awarding to the higher price",
-    blocked: "The buyer tried to award to the higher price, and the contract refused the proof.",
-  },
-  less: {
-    step: "pay",
-    name: "Pay less than the quote",
-    trying: "Cheating: paying less than the quote",
-    blocked: "The buyer tried to pay less than the winner's quote, and the contract refused the payment.",
-  },
+/** The tour's security tests, in order: attempts to cheat that the contract has to block. */
+export const TESTS: Record<Cheat, { number: number; name: string; trying: string; passed: string }> = {
+  early: { number: 1, name: "Open quotes early", trying: "trying to open quotes early", passed: "contract blocked early open" },
+  higher: { number: 2, name: "Award the higher price", trying: "trying to award the higher price", passed: "contract blocked award to the higher price" },
+  less: { number: 3, name: "Pay less than the quote", trying: "trying to pay less than the quote", passed: "contract blocked the short payment" },
 };
+
+export const testName = (cheat: Cheat): string => `Security test ${String(TESTS[cheat].number)}/${String(Object.keys(TESTS).length)}`;

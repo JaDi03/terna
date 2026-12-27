@@ -6,7 +6,7 @@ import { attempt, REFUSALS, type Cheat, type Target } from "./cheats.ts";
 import { element, field, invite, pause, press, show, Stuck, text, type, waitFor } from "./drive.ts";
 import { suppliersWith, type Fact, type Step } from "./progress.ts";
 import type { Run } from "./run.ts";
-import { CHEATS } from "./words.ts";
+import { testName } from "./words.ts";
 
 /** What is bought in the tour. The person can change it before it is sent. */
 const ORDER = {
@@ -218,8 +218,9 @@ async function targetOf(id: number, keys: CompanyKeys, wallet: Target["wallet"])
   return { keys, wallet, lowest, higher: other && other.price > lowest.price ? other.supplier : null };
 }
 
-/** Tries to cheat on the tour's own RFQ. Fails unless the contract refuses it for the reason it should. */
-export async function cheat(which: Cheat, hands: Hands, run: Run, id: number): Promise<void> {
+/** Tries to cheat on the tour's own RFQ. False when the contract would let it through. */
+export async function cheat(which: Cheat, hands: Hands, run: Run, id: number): Promise<boolean> {
+  hands.say(`Running ${testName(which).toLowerCase()}`);
   let target: Target | null = null;
   if (which !== "early") {
     const buyer = buyerOf(run);
@@ -228,9 +229,10 @@ export async function cheat(which: Cheat, hands: Hands, run: Run, id: number): P
     const keys = hands.session();
     if (keys) target = await targetOf(id, keys, wallet);
   }
-  hands.say(CHEATS[which].trying);
   const answer = await attempt(which, id, target);
-  if (answer !== REFUSALS[which].code) throw new Error(`${which}: the contract answered ${String(answer)}`);
+  // Blocked for another reason says nothing about this one
+  if (answer !== null && answer !== REFUSALS[which].code) throw new Error(`${which}: the contract answered ${String(answer)}`);
+  return answer !== null;
 }
 
 /** Does a step on the real pages, with their own fields and buttons. */

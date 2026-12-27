@@ -12,7 +12,9 @@ import type { Cheat } from "./cheats.ts";
 import { useDemoAuditor } from "./demo-auditor.ts";
 import { PageProblem, pause, Stuck } from "./drive.ts";
 import { readFacts, standOf, type Fact, type Stand, type Step } from "./progress.ts";
+import type { TestResult } from "./flow.ts";
 import { savedRun, saveRun, type Run } from "./run.ts";
+import { testName } from "./words.ts";
 
 const RENEW_MS = 45_000;
 const LOOK_MS = 5000;
@@ -21,7 +23,8 @@ const CONFIRM_LOOKS = 20;
 const CONFIRM_MS = 1500;
 /** Between one step and the next when it goes on its own. */
 const BREATH_MS = 1500;
-/** To read what the contract refused. */
+/** To read what a security test tries, and how it ended. */
+const TRYING_MS = 3000;
 const READ_MS = 5000;
 /** Less than this before the deadline, an attempt to open the quotes early could come late. */
 const EARLY_MS = 10_000;
@@ -47,8 +50,8 @@ export function useTour() {
   const [run, setRun] = useState<Run | null>(savedRun);
   const [facts, setFacts] = useState<Fact[]>([]);
   const [doing, setDoing] = useState<Doing | null>(null);
-  /** The attempt the contract just refused. */
-  const [refused, setRefused] = useState<Cheat | null>(null);
+  /** The security test under way, and its result once it is in. */
+  const [test, setTest] = useState<{ cheat: Cheat; result: TestResult | null } | null>(null);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const [lost, setLost] = useState(false);
@@ -146,23 +149,25 @@ export function useTour() {
     update({ ...run, over: true });
   }, [stand, working, run, end, audit, navigate, update]);
 
-  /** Tries to cheat, once per RFQ. The purchase goes on whatever comes out of it. */
+  /** Makes a security test, once per RFQ. The purchase goes on whatever comes out of it. */
   const attempt = async (which: Cheat, id: number) => {
     const current = kept.current;
     if (!current || current.tried[which]) return;
-    let answer: "blocked" | "unanswered" = "unanswered";
+    setTest({ cheat: which, result: null });
+    let result: TestResult = "unanswered";
     try {
-      await cheat(which, hands, current, id);
-      answer = "blocked";
+      const [blocked] = await Promise.all([cheat(which, hands, current, id), pause(TRYING_MS)]);
+      result = blocked ? "passed" : "failed";
     } catch (error) {
-      console.error("tour, attempt:", error);
+      console.error("tour, security test:", error);
     }
-    if (kept.current?.rfq?.id !== id) return;
-    change({ tried: { ...kept.current.tried, [which]: answer } });
-    if (answer === "unanswered") return;
-    setRefused(which);
-    hands.say("Blocked by the contract");
-    await pause(READ_MS);
+    if (kept.current?.rfq?.id === id) {
+      change({ tried: { ...kept.current.tried, [which]: result } });
+      setTest({ cheat: which, result });
+      hands.say(`${testName(which)} ${result === "unanswered" ? "got no answer" : result}`);
+      await pause(READ_MS);
+    }
+    setTest(null);
   };
 
   const begin = async (auto: boolean) => {
@@ -233,7 +238,6 @@ export function useTour() {
   const act = async (step: Exclude<Step, "wait">) => {
     if (!run || doing) return;
     setProblem("");
-    setRefused(null);
     setDoing({ stand: step, what: "Checking the contract", since: Date.now() });
     try {
       await complete(step);
@@ -286,7 +290,6 @@ export function useTour() {
     if (!run) return;
     setFacts([]);
     setProblem("");
-    setRefused(null);
     update({ ...run, before: null, rfq: null, tried: {} });
     void signIn(hands, buyerOf(run)).then(() => navigate("/rfqs/new"));
   };
@@ -299,5 +302,5 @@ export function useTour() {
     location.assign("/");
   };
 
-  return { run, facts, stand, doing, refused, problem, busy, lost, now, left, begin, act, another, leave };
+  return { run, facts, stand, doing, test, problem, busy, lost, now, left, begin, act, another, leave };
 }
