@@ -7,6 +7,7 @@ import {
   lowestBids,
   openBids,
   readCeiling,
+  History,
   readDecision,
   rulingEnds,
   type AwardStage,
@@ -57,8 +58,8 @@ export function Review({ keys, rfq, bids, onDecided }: Props) {
       reader.approvedSuppliers(),
       // Without the names the companies' IDs are shown
       isBuyer ? reader.supplierNames(rfq.invited).catch(() => new Map<string, string>()) : new Map<string, string>(),
-      // The network forgets it after about 7 days; then the page says less
-      readDecision(network, rfq).catch(() => null),
+      // Without it the page says less
+      readDecision(new History(network), rfq, bids).catch(() => null),
     ]);
     const [opened, ceiling] = await Promise.all([
       openBids(network, rfq, readable, approved, keys.encryptionSeed),

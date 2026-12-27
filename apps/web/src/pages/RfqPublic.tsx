@@ -13,6 +13,7 @@ import { Sealed } from "../ui/Sealed.tsx";
 import { useLoad } from "../ui/useLoad.ts";
 import { BidForm } from "./BidForm.tsx";
 import { NotFound } from "./NotFound.tsx";
+import { OnStellar } from "./OnStellar.tsx";
 import { Deposits, StrayDeposits } from "./Settlement.tsx";
 import { Review } from "./Review.tsx";
 
@@ -159,6 +160,9 @@ function Detail({ id }: { id: number }) {
         </p>
       )}
       <dl className="facts">
+        <Fact label="Buyer">
+          <Hash value={rfq.buyer} />
+        </Fact>
         <Fact label="Quote deadline">
           <time dateTime={rfq.closesAt.toISOString()}>{rfq.closesAt.toLocaleString("en-US")}</time>
         </Fact>
@@ -214,6 +218,8 @@ function Detail({ id }: { id: number }) {
           ))}
         </ul>
       )}
+      {/* A new phase, quote or deposit is a new step to show */}
+      <OnStellar key={[rfq.phase, ...bids.map(({ bond }) => bond)].join()} rfq={rfq} name={name} />
     </section>
   );
 }

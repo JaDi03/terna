@@ -1,0 +1,52 @@
+{
+  "format": "terna-public-record/v1",
+  "network": "Test SDF Network ; September 2015",
+  "contract": "CB7S2GK5ARHMCRCGTEHWT5Q7LBDQG37PBYTUDQOBMZWZQMQZSRDPUGBD",
+  "rfq": 8,
+  "buyer": "866081f9831e9343fbbeb80669a222e64534a99e095debb76050cb6cbc4af5f3",
+  "quoteDeadline": "2026-12-26T19:40:00.000Z",
+  "requestHash": "18459d5d9430d062ef9eff7b763bd5776d8df38518d4ffe748fdea90cce58992",
+  "drandRound": "35170222",
+  "drandSignature": "1245494cd026797bc4dc471b4cdad7efa210c3ae98f196b7c86570292e8c0791ca5fb871d3cfc536619045ecc882acf00145f5f4839bb3eb315d4d8f0804de3f519db08da175af1a8a34ce57b74bca39d6dbcb49173466064e48b49823a1103e",
+  "decision": {
+    "outcome": "awarded",
+    "transaction": "47b3d99e72cd938f0ec05fb56b11a1f5301e27f90f1855667c81fdb4db2fd4c9",
+    "at": "2026-12-26T20:19:50.000Z"
+  },
+  "awardProof": {
+    "proves": "winner-is-lowest-within-maximum",
+    "among": [
+      "5d4f8086289b4bc33d42a92adde9d26874ed504d0265450c5bcd8c3b96e5e7f3",
+      "40ed73ecd56005378a557422d7afb1a0671b23f72928cbf4f8c6ac73cff075e6"
+    ],
+    "verifier": "CBUL2JGJDHWJU4LDZWM5TVR65QC75TYIKFF47UXZ2V5CDEBEIKTEMLZT",
+    "transaction": "47b3d99e72cd938f0ec05fb56b11a1f5301e27f90f1855667c81fdb4db2fd4c9"
+  },
+  "maximum": {
+    "set": true
+  },
+  "winner": "5d4f8086289b4bc33d42a92adde9d26874ed504d0265450c5bcd8c3b96e5e7f3",
+  "quotes": [
+    {
+      "supplier": "5d4f8086289b4bc33d42a92adde9d26874ed504d0265450c5bcd8c3b96e5e7f3",
+      "name": "Demo Supplier East",
+      "commitment": "0x2e0d86deeff870515fa5102c4eba73f183830bbd3fa296d6bc3ae855a82ecd6c",
+      "standing": "valid",
+      "markedInvalid": false
+    },
+    {
+      "supplier": "40ed73ecd56005378a557422d7afb1a0671b23f72928cbf4f8c6ac73cff075e6",
+      "name": "Demo Supplier West",
+      "commitment": "0x13cad78291e8d8cc50eccc398b4730355f78eaa7599663650edf53d83d527137",
+      "standing": "valid",
+      "markedInvalid": false
+    }
+  ],
+  "payment": {
+    "transaction": "47792da5c8abb86135af481f67b99d521d23783b29d3e95c3141fd3019634a93",
+    "at": "2026-12-26T20:20:05.000Z",
+    "throughContract": true
+  },
+  "findings": [],
+  "verdict": "PASS"
+}
