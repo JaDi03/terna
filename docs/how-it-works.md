@@ -8,7 +8,7 @@ The short version is in the [README](../README.md). This page has the detail, an
   first those it created or is invited to.
 - **A company** signs in with a passkey, moves USDC to a private balance and withdraws it to any Stellar account that
   accepts USDC. What is still at its deposit address can also be sent from there, in public, without going through the
-  private balance.
+  private balance. If it loses the passkey, its [recovery key](recovery.md) opens the same balance.
 - **A buyer** creates RFQs. After the deadline it opens the quotes, awards the RFQ with a zero-knowledge proof and pays
   the winner in private.
 - **A supplier** sends a sealed quote with a security deposit, and takes the deposit back once the RFQ is decided.
@@ -75,6 +75,12 @@ auditor opens the same envelopes. The quote of a supplier the operator removes f
 award does not count either, and the award event names that supplier. A false mark never costs the supplier its deposit, but the award made
 with it stands, and the auditor reports it.
 
+Each deposit is tied to its quote. The pool's withdrawal proof says who receives the money and how much, but not what it
+is for, so on its own it could back any quote. Terna makes that withdrawal also create a note of zero, whose Poseidon2
+fingerprint carries this contract, the RFQ and the supplier. The contract computes the fingerprint itself and refuses a
+proof that brings another one (`contracts/terna-rfq/src/bond.rs`). If the proof is sent straight to the pool, the money
+reaches the contract without a quote, and it goes back to the supplier once the auditor signs whose it is.
+
 Step 5 is one check, in `contracts/committed-payment/src/lib.rs`:
 
 ```rust
@@ -93,6 +99,12 @@ two fingerprints is enough to know the amount and the recipient are right withou
 valid quote matches its commitment, every valid quote is inside the pool's limits, and the winner's price
 is the lowest and within the buyer's maximum. It can also prove that no quote fits. It handles up to
 10 quotes and uses the same hash as the pool, so a quote's commitment is also the note that pays it.
+
+It is a Groth16 proof over the BN254 curve, with Poseidon2 as the hash. The buyer's browser makes it with WebAssembly, so
+the prices stay on that device. The buyer sends the proof, the winner and the quotes it marks invalid. The purchase contract
+takes the fingerprints, the sealed maximum and the limits from its own storage, and asks a second contract to check the
+proof against them. That one is [Nethermind's Groth16 verifier](../contracts/terna-rfq/vendor/README.md), built with the key
+of our circuit.
 
 ## Who signs as the auditor
 

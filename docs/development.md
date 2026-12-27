@@ -23,9 +23,10 @@ pnpm --filter @terna/demo-server start
 
 ## Check the code
 
-Run these. Each one has to end without errors:
+These run right after `pnpm install`, with no `.env` and no Testnet account. Each one has to end without errors:
 
 ```bash
+pnpm verify        # checks our contracts and RFQ 8 on Testnet, so it fails in a copy with contracts of its own
 pnpm lint
 pnpm typecheck
 pnpm test:client
@@ -36,8 +37,11 @@ pnpm build
 pnpm build:demo
 ```
 
-The tests use simulated companies and a simulated chain. The library's seal quotes with the real drand network, so they
-need internet, and they send no transactions.
+The tests use simulated companies and a simulated chain, and send no transactions. Those of the client and of the demo use the
+real drand network, so they need internet.
+
+The rest need no `.env` or account either, but they do need other tools: `pnpm test:scripts` needs Bash, `jq` and `bc`,
+`pnpm test:contracts` needs [Rust](#the-contracts), and `pnpm test:circuits` needs [circom](#award-circuit) and a build first.
 
 `packages/client/src/generated` is the typed client of the RFQ contract. After deploying a contract
 with a new interface, regenerate it with `packages/client/scripts/generate-contract.sh testnet`
