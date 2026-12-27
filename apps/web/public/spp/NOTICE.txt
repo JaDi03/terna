@@ -1,0 +1,20 @@
+Stellar Private Payments SDK, modified by Terna
+
+This folder is a build of the web SDK of Stellar Private Payments 0.5.0 (Nethermind), commit
+95f1e4590b3ef0bec5d836d2f51d2b47b42e290e of
+
+https://github.com/NethermindEth/stellar-private-payments
+
+under the Apache License 2.0: see dist/LICENSE.txt.
+
+Terna changed it. These files are not the original ones:
+- js/index.js
+- every file of dist/ that is compiled from Rust: dist/*.js, dist/*.wasm and dist/workers/
+
+What changed: a note can be created with a chosen blinding, a pool transaction can be proven without
+sending it, a note can be added from its amount and blinding, and the prover accepts an application's
+own circuit and has 120 seconds for each proof instead of 30. The complete change is
+
+https://github.com/JaDi03/terna/blob/main/vendor/spp-sdk/terna.patch
+
+The circuits in dist/circuits were not changed. They include LGPL-3.0 code: see dist/circuits/NOTICE.txt.

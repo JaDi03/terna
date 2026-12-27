@@ -612,7 +612,12 @@ diff --git a/sdk/web/js/index.js b/sdk/web/js/index.js
 index 85a5206..7c88ecf 100644
 --- a/sdk/web/js/index.js
 +++ b/sdk/web/js/index.js
-@@ -223,6 +223,11 @@ function wrapClient(wasmClient, telemetrySinks, proverInfo, ownedProver, prepara
+@@ -1,3 +1,4 @@
++// Modified by Terna: `proveCircuit` was added. See ../NOTICE.txt.
+ import init, {
+   Client as WasmClient,
+   AllowlistOperator,
+@@ -223,6 +224,11 @@ function wrapClient(wasmClient, telemetrySinks, proverInfo, ownedProver, prepara
      },
      sync: () => wasmClient.sync(),
      prepareProvers: () => prepareProvers(preparation),
