@@ -14,6 +14,7 @@ import { PageProblem, pause, Stuck } from "./drive.ts";
 import { readFacts, standOf, type Fact, type Stand, type Step } from "./progress.ts";
 import type { TestResult } from "./flow.ts";
 import { savedRun, saveRun, type Run } from "./run.ts";
+import { clearTurn, holdTurn, rememberTurn } from "./turn.ts";
 import { testName } from "./words.ts";
 
 const RENEW_MS = 45_000;
@@ -122,6 +123,8 @@ export function useTour() {
   }, [run, look]);
 
   const token = run && !run.over ? run.token : null;
+  const underWay = token !== null;
+  useEffect(() => (underWay ? holdTurn() : undefined), [underWay]);
   useEffect(() => {
     if (token === null) return;
     const keep = () =>
@@ -177,12 +180,17 @@ export function useTour() {
     setLost(false);
     setFacts([]);
     try {
+      if (!(await clearTurn())) {
+        setProblem("The demo is already running in another tab of this browser. Go to that tab, or close it and try again.");
+        return;
+      }
       const loan = await borrow();
       if (!loan) {
         update(null);
         setBusy(true);
         return;
       }
+      rememberTurn(loan.token);
       const next: Run = { ...loan, since: Date.now() - 60_000, before: null, rfq: null, auto, tried: {}, over: false };
       for (const { id } of loan.companies) markRecoverySaved(id);
       update(next);
