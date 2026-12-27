@@ -106,8 +106,8 @@ On the server:
 3. Run `docker compose up -d --build`.
 
 To see that it works, open `https://demo.your-domain.com` and choose **Run live demo**. About five minutes later the bar
-says that your purchase is paid and audited. If the demo does not start, `docker compose logs demo` names the key that is
-missing or wrong. The rest of Terna keeps running.
+says that your purchase is paid and audited. Terna's home page and the demo also link to each other. If the demo does
+not start, `docker compose logs demo` names the key that is missing or wrong. The rest of Terna keeps running.
 
 Whoever takes the demo gets the keys of its companies, so anyone could leave one unusable. To replace it, empty its line in
 `demo/.env` on your computer and run `pnpm setup:demo` again. If it is a supplier, approve the new one. Then copy the file

@@ -15,16 +15,21 @@ ENV HOST=0.0.0.0 DATA_DIR=/data ENV_FILE=/data/server.env TRUST_PROXY=1
 # the first start creates the server's keys in its volume
 CMD ["sh", "-c", "node scripts/setup-testnet.ts && exec node --env-file=$ENV_FILE src/main.ts"]
 
-FROM caddy:2.11.9-alpine AS web
+FROM caddy:2.11.9-alpine AS entry
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
+
+FROM entry AS web
 COPY --from=build /app/apps/web/dist /srv
 
-# The guided demo, only for whoever adds demo/compose.yaml
+# The guided demo, only for whoever adds demo/compose.yaml. It and the app link to each other.
 FROM build AS demo-build
-RUN pnpm build:demo
+ARG TERNA_DOMAIN DEMO_DOMAIN
+RUN VITE_DEMO_URL="${DEMO_DOMAIN:+https://$DEMO_DOMAIN}" pnpm build
+RUN VITE_TERNA_URL="${TERNA_DOMAIN:+https://$TERNA_DOMAIN}" pnpm build:demo
 
-FROM web AS web-with-demo
+FROM entry AS web-with-demo
 COPY demo/Caddyfile /etc/caddy/sites/demo.caddy
+COPY --from=demo-build /app/apps/web/dist /srv
 COPY --from=demo-build /app/demo/web/dist /srv-demo
 
 FROM server AS demo

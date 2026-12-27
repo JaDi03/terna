@@ -75,8 +75,13 @@
   max-width: none;
 }
 
-.tour__plan span {
+.tour__plan span,
+.tour__plan strong {
   display: block;
+}
+
+.tour__plan strong {
+  font-weight: 500;
 }
 
 .tour__actions {
