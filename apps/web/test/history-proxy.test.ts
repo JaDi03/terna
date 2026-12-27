@@ -52,6 +52,12 @@ it("gets the pool's history from the public server", async () => {
   expect(asked.map(({ path, body }) => ({ path, body }))).toEqual([{ path: "/bootnode/", body: REQUEST }]);
 });
 
+it("gets what the contracts said from the public server too", async () => {
+  const ask = await start("ours");
+  for (const path of ["/api/events", "/api/events?contract=C1&about=AAAA%3D"]) expect((await ask(path)).status).toBe(200);
+  expect(asked.map(({ path }) => path)).toEqual(["/api/events", "/api/events?contract=C1&about=AAAA%3D"]);
+});
+
 it("sends nothing the browser keeps for localhost", async () => {
   const ask = await start("ours");
   await ask("/bootnode/", { Cookie: "session=other-project", Authorization: "Bearer other-project", Origin: "http://localhost:5173" });
@@ -60,7 +66,7 @@ it("sends nothing the browser keeps for localhost", async () => {
 
 it("leaves every other path on the computer", async () => {
   const ask = await start("ours");
-  for (const path of ["/bootnode/healthz", "/bootnodes/", "/x/bootnode/"]) await ask(path);
+  for (const path of ["/bootnode/healthz", "/bootnodes/", "/x/bootnode/", "/api/eventsource", "/api/requests/00", "/x/api/events"]) await ask(path);
   expect(asked).toEqual([]);
 });
 

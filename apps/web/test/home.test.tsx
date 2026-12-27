@@ -38,6 +38,7 @@ it.each([undefined, ""])("has no way to a demo that is not there (%j)", async (u
 it("shows the finished purchase with its own payment and audit", async () => {
   const page = await show();
   expect(page).toContain(`href="/rfqs/${String(example.rfq)}"`);
+  expect(page).toContain(`href="/verify?rfq=${String(example.rfq)}"`);
   for (const what of ["paid", "signed"])
     expect(page).toContain(`/tx/${example.facts.find(({ kind }) => kind === what)?.transaction ?? "none"}"`);
 });

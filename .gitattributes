@@ -1,6 +1,8 @@
 * text=auto eol=lf
 *.zkey binary
 *.patch -text
+# their fingerprints are on Stellar
+apps/web/public/records/*.json -text
 *.bin binary
 *.wasm binary
 *.r1cs binary

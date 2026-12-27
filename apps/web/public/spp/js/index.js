@@ -1,3 +1,4 @@
+// Modified by Terna: `proveCircuit` was added. See ../NOTICE.txt.
 import init, {
   Client as WasmClient,
   AllowlistOperator,

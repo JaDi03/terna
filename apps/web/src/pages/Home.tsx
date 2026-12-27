@@ -1,6 +1,6 @@
 import { Link } from "react-router";
-import example from "../../../../deployments/testnet/example.json" with { type: "json" };
-import { network, transactionUrl } from "../chain.ts";
+import { transactionUrl } from "../chain.ts";
+import { purchase } from "../ui/example.ts";
 
 const GUIDES = "https://github.com/JaDi03/terna/blob/main";
 
@@ -18,8 +18,6 @@ const REFUSALS = [
   ["Mark a good quote as invalid", "WrongBondState", "if claimed before ruling", "The contract cannot tell, so it holds that supplier's deposit until the auditor opens the quote. A false mark is reported as FRAUD DETECTED, and the supplier gets the deposit back."],
 ] as const;
 
-/** A finished purchase, only when it belongs to the contract this app reads. */
-const purchase = example.contract === network.rfqContract ? example : null;
 const transactionOf = (what: string) => purchase?.facts.find(({ kind }) => kind === what)?.transaction;
 const payment = transactionOf("paid");
 const audit = transactionOf("signed");
@@ -155,10 +153,13 @@ export function Home() {
                 <a href={transactionUrl(audit)} target="_blank" rel="noreferrer">
                   the hash of its record is on Stellar
                 </a>
-                . Its public page shows who won, with every price sealed.
+                . Its public page shows who won and every transaction, with every price sealed.
               </p>
             </div>
             <div className="actions">
+              <Link className="button" to={`/verify?rfq=${String(purchase.rfq)}`}>
+                Verify its audit record
+              </Link>
               <Link className="button" to={`/rfqs/${String(purchase.rfq)}`}>
                 See RFQ {purchase.rfq}
               </Link>

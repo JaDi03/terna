@@ -48,7 +48,8 @@ To see that it works:
 
 1. `docker compose ps` shows the four services running.
 2. `https://your-domain.com` opens Terna, and **RFQs** loads the list from the contract.
-3. `curl https://your-domain.com/api/events` answers from Terna's server.
+3. `curl https://your-domain.com/api/events` answers from Terna's server, with the date its copy of the contract's events
+   starts in `since`.
 4. `curl https://your-domain.com/bootnode/healthz` answers `ok` once the bootnode has copied the pool's history. Until
    then it answers `warming up`. If that lasts more than a few minutes, the pool is probably older than 7 days.
 
@@ -58,8 +59,8 @@ If something does not answer, `docker compose logs` says why.
 
 - **Keep the domain.** A company's passkey only works on the domain where it was created. On another one it needs its
   [recovery key](recovery.md).
-- **After deploying a new pool, update the server within 7 days**, so that the bootnode copies it from the start,
-  and put the new pool's ID and your server's address in `deployments/testnet/bootnode.json`.
+- **After deploying a new pool, update the server within 7 days**, so that the bootnode and Terna's server copy it from the
+  start, and put the new pool's ID and your server's address in `deployments/testnet/bootnode.json`.
 - **Keep the volumes.** They hold the server's keys, the suppliers' requests and the pool's history.
   `docker compose down` keeps them, `docker compose down -v` deletes them.
 

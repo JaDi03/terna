@@ -1,5 +1,6 @@
 import type { AuditAnswer, AuditFiles, RfqReader } from "@terna/client";
 import { useState } from "react";
+import { Link } from "react-router";
 import { caller, reader, transactionUrl } from "../chain.ts";
 import type { AuditorDesk } from "../session/auditor.ts";
 import { Fact } from "../ui/Fact.tsx";
@@ -56,7 +57,14 @@ export function AuditRecords({ id, files, anchored, desk, onAnchored }: Props) {
   };
 
   let action;
-  if (matches(anchored)) action = <p>Signed by the auditor and on Stellar. Anyone with a file can check it is this one.</p>;
+  if (matches(anchored)) {
+    action = (
+      <p>
+        Signed by the auditor and on Stellar. Anyone with one of these files can{" "}
+        <Link to="/verify">verify that nothing in it was changed</Link>.
+      </p>
+    );
+  }
   else if (!desk.canSign) action = <p>Load your auditor file to sign them. A view key alone cannot sign.</p>;
   else if (stage) action = <Stages labels={STAGES} now={stage} />;
   else {

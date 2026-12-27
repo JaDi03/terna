@@ -1,6 +1,6 @@
-import { Address, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
-import { firstEvent } from "./events.ts";
+import { Address, nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { fromHex, toHex } from "./hex.ts";
+import type { History } from "./history.ts";
 import type { Lapse } from "./lapse.ts";
 import type { Network } from "./network.ts";
 import { lowestBids, openBids, type OpenedBid } from "./open-bids.ts";
@@ -129,31 +129,46 @@ function couldWin({ supplier, secret }: OpenedBid, rfq: Pick<RfqView, "hasCeilin
   return rfq.hasCeiling && ceiling === null ? null : (approved.get(supplier) ?? null);
 }
 
-const OUTCOMES = { rfq_awarded: "awarded", rfq_void: "void", rfq_cancelled: "cancelled" } as const;
+/** What the contract announced for each way an RFQ can have ended. */
+const OUTCOMES = {
+  awarded: ["rfq_awarded", "awarded"],
+  paid: ["rfq_awarded", "awarded"],
+  void: ["rfq_void", "void"],
+  cancelled: ["rfq_cancelled", "cancelled"],
+} as const;
 
-/** How the RFQ was decided, or null when it was not or the RPC, which remembers about 7 days, forgot. */
+/**
+ * How the RFQ was decided, or null when it was not or nobody remembers it any more. A decision the contract could
+ * not have taken, given what it says today, does not count either.
+ */
 export async function readDecision(
-  network: Pick<Network, "rpcUrl" | "rfqContract">,
-  rfq: Pick<RfqView, "id" | "phase" | "closesAt">,
+  history: History,
+  rfq: Pick<RfqView, "id" | "phase" | "closesAt" | "winner">,
+  bids: Pick<BidView, "supplier" | "bond">[],
 ): Promise<Decision | null> {
   if (rfq.phase === "open" || rfq.phase === "opening" || rfq.phase === "closed") return null;
   const id = nativeToScVal(BigInt(rfq.id), { type: "u64" });
-  const topics = Object.keys(OUTCOMES).map((name) => [xdr.ScVal.scvSymbol(name), id]);
+  const [name, outcome] = OUTCOMES[rfq.phase];
   // Only a cancellation can come before the deadline, at any time
   const since = rfq.phase === "cancelled" ? new Date(0) : rfq.closesAt;
-  const event = await firstEvent(network, network.rfqContract, topics, since);
+  const event = await history.once(history.network.rfqContract, name, id, since);
   if (!event) return null;
-  const { invalid, delisted, after_close: late, expired } = scValToNative(event.value) as {
+  const { winner, invalid: marks, delisted, after_close: late, expired } = scValToNative(event.value) as {
+    winner?: Uint8Array;
     invalid?: Uint8Array[];
     delisted?: Uint8Array[];
     after_close?: boolean;
     expired?: boolean;
   };
-  const name = String(event.topic[0] && scValToNative(event.topic[0]));
+  const [invalid, removed] = [marks, delisted].map((ids) => (ids ?? []).map(toHex)) as [string[], string[]];
+  const won = winner ? toHex(winner) : null;
+  if (won !== rfq.winner || (won !== null && [...invalid, ...removed].includes(won))) return null;
+  // A mark the auditor rejects leaves the deposit as if there had been none, so the other way round proves nothing
+  if (bids.some(({ supplier, bond }) => MARKED.includes(bond) && !invalid.includes(supplier))) return null;
   return {
-    outcome: expired ? "expired" : OUTCOMES[name as keyof typeof OUTCOMES],
-    invalid: (invalid ?? []).map(toHex),
-    removed: (delisted ?? []).map(toHex),
+    outcome: expired ? "expired" : outcome,
+    invalid,
+    removed,
     cancelledAfterClose: late === true,
     transaction: event.txHash,
     at: new Date(event.ledgerClosedAt),

@@ -25,8 +25,20 @@ deposit a `bond`.
 
 The server (`apps/server`) opens the accounts and pays the network fees, so a company needs no wallet and no XLM. It
 closes each RFQ after its deadline, expires it when the buyer decides nothing in 7 days, so deposits can go
-back, and keeps the contract's events, which the public RPC forgets after about 7 days. It never receives a company's
-keys, a price or a readable request.
+back, and keeps the events of the contract and of its pool, which the public RPC forgets after about 7 days. It never
+receives a company's keys, a price or a readable request.
+
+An app always asks the network first, and the server's copy only for what the network no longer has. An audit that needs
+the copy says so on its page, because for those events it relies on whoever runs the server. A decision that the
+contract could not have taken does not count, and when a gap in the copy leaves the verdict open, the audit is not
+certified.
+
+## Checking an audit record
+
+Anyone with a public record, or the confidential report, can choose it on the **Verify an audit record** page. The browser
+computes the file's SHA-256 and compares it with the one the contract keeps, which two nodes have to agree on. The contract
+only accepts that hash with the auditor's signature, so the same hash means the same file, byte for byte. The file is not
+uploaded. The contract keeps the last pair of hashes, so a record the auditor replaced no longer matches.
 
 ## Why two nodes
 

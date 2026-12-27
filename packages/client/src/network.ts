@@ -8,6 +8,8 @@ export interface Network {
   /** Nodes of other operators. Two of all the nodes have to agree before a price, a mark, a ruling or a payment leaves the device. */
   witnessUrls: string[];
   explorerUrl: string;
+  /** Terna's server, which keeps the events those nodes forget after about 7 days. Empty for the page's own server. */
+  archiveUrl?: string;
   rfqContract: string;
   poolContract: string;
   /** The contract that checks the award proofs. */

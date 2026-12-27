@@ -30,6 +30,10 @@ RFQ 8 went through every step on Testnet on December 26, 2026. We played every p
 | Both suppliers get their security deposit back | [East](https://stellar.expert/explorer/testnet/tx/75805484749fa00874696c4302fe4ad4b002bf6c63d14c70eff81880ade6c7ab), [West](https://stellar.expert/explorer/testnet/tx/47b24aee396601e1f9530bb2e367ce728c24721550af6a1af6a4351929e60b1d) |
 | The auditor signs its verdict, `PASS`, and the hash of its record stays on Stellar | [Audited](https://stellar.expert/explorer/testnet/tx/702076f0953517ab2b1f76f553bade6beb778736e733b5a927886ff8d26c3ad8) |
 
+To check it yourself, open [the audit record of RFQ 8](https://terna.wipdev.xyz/verify?rfq=8): the page compares the file
+with the hash the auditor signed, and says if one letter changed. Or run `pnpm verify` in a clone of this repository. It
+checks the contract's code, its settings and each transaction above against Stellar, without any key.
+
 To see one happen, open the [guided demo](https://demo.terna.wipdev.xyz) and choose **Run live demo**. It runs a new purchase in
 about five minutes, with no wallet, and tries to cheat three times so you can see the contract refuse. It plays every
 part with test companies, and the demo's own server signs as the auditor.
@@ -137,6 +141,9 @@ Chrome on Windows 10. To see that it works:
    is the same every time you sign in with that passkey.
 3. Under it you see **Apply as a supplier**. It only appears when both the server and the contract answer.
 
+To check our deployment without a browser, run `pnpm verify` after `pnpm install`. It needs no account and ends with
+`All 14 checks passed.`
+
 To run the guided demo instead, stop `pnpm dev`, run `pnpm demo` and open http://localhost:5174. It borrows our test
 companies, so it needs no passkey.
 
@@ -155,9 +162,10 @@ price that suppliers never see, or cancel the purchase.
 - Testnet only. There has been no external audit, and the proof keys come from a small ceremony of ours.
 - The auditor can read every payment in the pool, so choosing who holds that key matters.
 - The contract makes the payment exact, but it cannot force the buyer to pay. An unpaid award stays visible on Stellar.
-- A browser that opens a private balance for the first time, or after a week or more, needs the pool's old history. The
-  public network nodes keep it for about 7 days. [On a server](docs/server.md) Terna keeps its own copy. On your computer,
-  `pnpm dev` asks Terna's public server for it.
+- A browser that opens a private balance for the first time, or after a week or more, needs the pool's old history, and so
+  does the audit of a purchase older than that. The public network nodes keep it for about 7 days. [On a server](docs/server.md)
+  Terna keeps its own copy, and the audit page says when it relies on it. On your computer, `pnpm dev` asks Terna's public
+  server for it.
 - Up to 10 suppliers per purchase, and from 1 to 10,000 USDC per quote.
 
 ## Built with
@@ -194,3 +202,5 @@ circuits         the award proof
   `vendor/spp-sdk/`, are under Apache-2.0.
 - The circuits compiled with circomlib include LGPL-3.0 code. Their licenses and sources are in
   `apps/web/public/spp/dist/`, and the source of the award circuit in `circuits/terna-award/`.
+- The app serves both with their notices: [`spp/NOTICE.txt`](apps/web/public/spp/NOTICE.txt), which says what we changed,
+  and [`award/NOTICE.txt`](apps/web/public/award/NOTICE.txt).

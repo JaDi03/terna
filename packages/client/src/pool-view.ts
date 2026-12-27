@@ -1,7 +1,6 @@
 import { babyjubjub } from "@noble/curves/misc.js";
-import { nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
-import { firstEvent } from "./events.ts";
-import type { Network } from "./network.ts";
+import { nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
+import type { History } from "./history.ts";
 import { FIELD, noteCommitment, permute } from "./poseidon2.ts";
 
 /** A pool note as only the auditor sees it. */
@@ -42,15 +41,20 @@ export interface PoolPayment extends ViewedNote {
   at: Date;
 }
 
+const noteId = (commitment: bigint) => nativeToScVal(commitment, { type: "u256" });
+
+/** Whether not finding the note `commitment` since `since` means that it is not in the pool. */
+export const knowsPayment = (history: History, commitment: bigint, since: Date): Promise<boolean> =>
+  history.knows(history.network.poolContract, noteId(commitment), since);
+
 /** The note `commitment` as the pool created it since `since`, or null when it is not there. */
 export async function readPayment(
-  network: Pick<Network, "rpcUrl" | "poolContract">,
+  history: History,
   viewKey: string,
   commitment: bigint,
   since: Date,
 ): Promise<PoolPayment | null> {
-  const topic = [xdr.ScVal.scvSymbol("new_commitment_event"), nativeToScVal(commitment, { type: "u256" })];
-  const event = await firstEvent(network, network.poolContract, [topic], since);
+  const event = await history.once(history.network.poolContract, "new_commitment_event", noteId(commitment), since);
   if (!event) return null;
   const { gvk_ciphertext: ciphertext } = scValToNative(event.value) as { gvk_ciphertext: ViewCiphertext };
   const note = viewNote(ciphertext, viewKey, commitment);

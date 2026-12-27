@@ -16,7 +16,8 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     headers: isolation,
-    proxy: { "/api": "http://127.0.0.1:8787", ...historyProxy(bootnode, rfq.config.pool) },
+    // The first one that fits the address is used
+    proxy: { ...historyProxy(bootnode, rfq.config.pool), "/api": "http://127.0.0.1:8787" },
   },
   preview: { headers: isolation },
 });

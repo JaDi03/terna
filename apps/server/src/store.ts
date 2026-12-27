@@ -25,7 +25,7 @@ export interface EventEntry {
   value: string;
 }
 
-/** How much of the contract's history is kept: all of it from `since` to the ledger `until`. */
+/** How much of a contract's history is kept: all of it from `since` to the ledger `until`. */
 export interface ArchiveState {
   since: string;
   until: number;
@@ -55,6 +55,7 @@ export class Store {
         contract TEXT NOT NULL, id TEXT NOT NULL, ledger INTEGER NOT NULL, closed_at TEXT NOT NULL,
         tx TEXT NOT NULL, topics TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (contract, id)
       ) STRICT;
+      CREATE INDEX IF NOT EXISTS events_about ON events (contract, json_extract(topics, '$[1]'), id);
     `);
   }
 
@@ -128,11 +129,12 @@ export class Store {
     }
   }
 
-  /** The oldest events after the one with id `after`. */
-  events(contract: string, after: string, limit: number): EventEntry[] {
+  /** The oldest events after the one with id `after`. With `about`, only those whose second topic it is. */
+  events(contract: string, after: string, limit: number, about?: string): EventEntry[] {
+    const [only, values] = about === undefined ? ["", []] : ["AND json_extract(topics, '$[1]') = ?", [about]];
     return this.#db
-      .prepare("SELECT * FROM events WHERE contract = ? AND id > ? ORDER BY id LIMIT ?")
-      .all(contract, after, limit)
+      .prepare(`SELECT * FROM events WHERE contract = ? AND id > ? ${only} ORDER BY id LIMIT ?`)
+      .all(contract, after, ...values, limit)
       .map((row) => ({
         id: String(row.id),
         ledger: Number(row.ledger),

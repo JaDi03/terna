@@ -11,6 +11,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "verify": "pnpm --silent --filter @terna/client verify",
     "lint": "eslint . --max-warnings=0",
     "dev": "pnpm --parallel --filter @terna/web --filter @terna/server dev",
     "demo": "pnpm --parallel --filter @terna/demo-web --filter @terna/server dev",
