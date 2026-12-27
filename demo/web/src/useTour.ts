@@ -13,7 +13,7 @@ import { useDemoAuditor } from "./demo-auditor.ts";
 import { PageProblem, pause, Stuck } from "./drive.ts";
 import { readFacts, standOf, type Fact, type Stand, type Step } from "./progress.ts";
 import type { TestResult } from "./flow.ts";
-import { savedRun, saveRun, type Run } from "./run.ts";
+import { savedRun, saveRun, stopsAtReload, type Run } from "./run.ts";
 import { clearTurn, holdTurn, rememberTurn } from "./turn.ts";
 import { testName } from "./words.ts";
 
@@ -29,6 +29,8 @@ const TRYING_MS = 3000;
 const READ_MS = 5000;
 /** Less than this before the deadline, an attempt to open the quotes early could come late. */
 const EARLY_MS = 10_000;
+/** Stopping does not wait longer for the server: the next start gives the companies back if this one could not. */
+const LEAVE_MS = 1000;
 
 function problemOf(error: unknown): string {
   if (error instanceof PageProblem) return "The page below says what happened. Nothing is repeated: the tour checks the contract first.";
@@ -49,6 +51,8 @@ export function useTour() {
   const audit = useDemoAuditor();
   const navigate = useNavigate();
   const [run, setRun] = useState<Run | null>(savedRun);
+  /** After a reload nothing goes on by itself: the person may have reloaded to stop it. */
+  const [paused, setPaused] = useState(() => stopsAtReload(run));
   const [facts, setFacts] = useState<Fact[]>([]);
   const [doing, setDoing] = useState<Doing | null>(null);
   /** The security test under way, and its result once it is in. */
@@ -178,6 +182,7 @@ export function useTour() {
     setProblem("");
     setBusy(false);
     setLost(false);
+    setPaused(false);
     setFacts([]);
     try {
       if (!(await clearTurn())) {
@@ -268,7 +273,7 @@ export function useTour() {
     if (stand === "late" || stand === "ended" || stand === "done" || stand === "wait") return;
     void act(stand);
   });
-  const goesOn = run !== null && run.auto && !run.over && !lost && !working && problem === "";
+  const goesOn = run !== null && run.auto && !run.over && !lost && !paused && !working && problem === "";
   useEffect(() => {
     if (!goesOn) return;
     const timer = setTimeout(() => {
@@ -285,7 +290,7 @@ export function useTour() {
     await attempt("early", run.rfq.id);
     setDoing(null);
   });
-  const waiting = stand === "wait" && !working && !lost;
+  const waiting = stand === "wait" && !working && !lost && !paused;
   useEffect(() => {
     if (!waiting) return;
     const timer = setTimeout(() => void tryEarly(), BREATH_MS);
@@ -294,8 +299,13 @@ export function useTour() {
     };
   }, [waiting]);
 
+  const resume = () => {
+    setPaused(false);
+  };
+
   const another = () => {
     if (!run) return;
+    setPaused(false);
     setFacts([]);
     setProblem("");
     update({ ...run, before: null, rfq: null, tried: {} });
@@ -303,12 +313,12 @@ export function useTour() {
   };
 
   const leave = async () => {
-    if (run && !run.over) await giveBack(run.token).catch(() => undefined);
+    if (run && !run.over) await Promise.race([giveBack(run.token).catch(() => undefined), pause(LEAVE_MS)]);
     end();
     saveRun(null);
     // A new page: whatever step was under way ends with this one
     location.assign("/");
   };
 
-  return { run, facts, stand, doing, test, problem, busy, lost, now, left, begin, act, another, leave };
+  return { run, facts, stand, doing, test, problem, busy, lost, paused, now, left, begin, resume, act, another, leave };
 }

@@ -26,6 +26,9 @@ export function savedRun(): Run | null {
   }
 }
 
+/** Whether a tour found after a reload has to ask before it goes on. Step by step, every step asks already. */
+export const stopsAtReload = (run: Run | null): boolean => run !== null && run.auto && !run.over;
+
 export function saveRun(run: Run | null): void {
   if (run) sessionStorage.setItem(KEY, JSON.stringify(run));
   else sessionStorage.removeItem(KEY);

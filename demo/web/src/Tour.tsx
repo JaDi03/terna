@@ -103,7 +103,7 @@ const Problem = ({ children }: { children: string }) => (
 );
 
 export function Tour() {
-  const { run, facts, stand, doing, test, problem, busy, lost, now, left, begin, act, another, leave } = useTour();
+  const { run, facts, stand, doing, test, problem, busy, lost, paused, now, left, begin, resume, act, another, leave } = useTour();
   const navigate = useNavigate();
 
   if (!run) {
@@ -217,6 +217,7 @@ export function Tour() {
   }
 
   const again = stand === "late" || stand === "ended";
+  const asks = paused && !again;
   const words = again ? AGAIN[stand] : WORDS[stand === "done" ? "deposits" : stand];
   const status = (what: string, ms: number) => (
     <p className="tour__status" role="status">
@@ -224,7 +225,13 @@ export function Tour() {
     </p>
   );
   let main: ReactNode = null;
-  if (doing) {
+  if (asks) {
+    main = (
+      <button type="button" className="tour__button" onClick={resume}>
+        Continue the demo
+      </button>
+    );
+  } else if (doing) {
     main = status(doing.what, now - doing.since);
   } else if (stand === "wait") {
     const sealed = suppliersWith(facts, "quoted").length === 1 ? "The quote is sealed" : "Both quotes are sealed";
@@ -247,8 +254,8 @@ export function Tour() {
   }
   return (
     <Bar
-      title={words.title}
-      {...(run.auto && !again && { kind: "auto" as const })}
+      title={asks ? "The demo is paused" : words.title}
+      {...(run.auto && !again && !asks && { kind: "auto" as const })}
       nodes={nodes}
       actions={
         <>
@@ -256,7 +263,7 @@ export function Tour() {
           <span className="tour__links">
             {see}
             <button type="button" className="tour__link" onClick={() => void leave()}>
-              Leave the tour
+              {run.auto ? "Stop the demo" : "Leave the tour"}
             </button>
           </span>
         </>
@@ -268,7 +275,7 @@ export function Tour() {
         </p>
       ) : (
         <p className="tour__line">
-          {words.line}
+          {asks ? "The page was reloaded, so nothing goes on until you say so. Your purchase is where you left it." : words.line}
           {stand === "create" && !run.auto && " It is already filled in: change the text if you like."}
         </p>
       )}
