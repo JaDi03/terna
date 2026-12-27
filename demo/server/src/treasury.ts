@@ -9,6 +9,7 @@ export type TopUp = { status: "sent"; hash: string } | { status: "ready" | "refu
 export type TreasuryChain = Pick<rpc.Server, "getAccount" | "getLedgerEntries" | "sendTransaction" | "pollTransaction">;
 
 export interface Treasury {
+  /** Throws only when nothing was sent. */
   send(account: string, amount: bigint): Promise<TopUp>;
 }
 

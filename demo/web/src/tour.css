@@ -303,7 +303,7 @@
   }
 
   /* The diagram's line says where it stands: the page below keeps the room */
-  .tour--auto .tour__line,
+  .tour--auto .tour__line:not(.tour__line--always),
   .tour--auto .tour__details {
     display: none;
   }

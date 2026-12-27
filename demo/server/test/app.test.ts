@@ -113,6 +113,31 @@ describe("funds", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it("lets a company ask again in the same loan when nothing was sent", async () => {
+    const token = await borrow();
+    const [buyer] = idsOf(set);
+    const ask = () => post("/demo/runs/funds", { company: buyer }, token);
+    send.mockRejectedValueOnce(new Error("no network"));
+    expect((await ask()).status).toBe(503);
+    send.mockResolvedValueOnce({ status: "refused" });
+    expect(await (await ask()).json()).toEqual({ status: "refused" });
+    expect(await (await ask()).json()).toEqual({ status: "sent", hash: "00" });
+    expect(await (await ask()).json()).toEqual({ status: "already" });
+  });
+
+  it("stops one client before it takes the USDC of everyone", async () => {
+    const ids = idsOf(set);
+    for (let i = 0; i < 2; i++) {
+      const token = await borrow();
+      for (const company of ids) expect((await post("/demo/runs/funds", { company }, token)).status).toBe(200);
+      await post("/demo/runs/end", {}, token);
+    }
+    const token = await borrow();
+    expect((await post("/demo/runs/funds", { company: ids[0] }, token)).status).toBe(429);
+    client = "192.0.2.77";
+    expect((await post("/demo/runs/funds", { company: ids[0] }, token)).status).toBe(200);
+  });
+
   it("stops at the day's total, whoever asks", async () => {
     const [buyer, supplier] = idsOf(set);
     for (let i = 0; i < 10; i++) {

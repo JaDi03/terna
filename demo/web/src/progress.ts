@@ -27,8 +27,8 @@ export type Stand = Step | "late" | "ended" | "done";
 
 export const STEPS: Step[] = ["create", "quote", "wait", "award", "pay", "audit", "deposits"];
 
-/** What signing in, sealing and sending one quote takes. */
-const QUOTE_MS = 25_000;
+/** The app takes no quote with less than a minute left, and signing in comes before. */
+const QUOTE_MS = 70_000;
 /** An RFQ of the tour has fewer than ten. */
 const MOST = 20;
 /** The network's limit for one search. */
@@ -75,7 +75,7 @@ export function standOf(rfq: { closesAt: number } | null, facts: Fact[], supplie
   if (has("void") || has("cancelled")) return "ended";
   const quoted = suppliersWith(facts, "quoted");
   const missing = suppliers.filter((id) => !quoted.includes(id)).length;
-  if (!has("opened") && missing > 0 && rfq.closesAt - now >= missing * QUOTE_MS) return "quote";
+  if (!has("opened") && missing > 0 && rfq.closesAt - now >= QUOTE_MS) return "quote";
   if (quoted.length === 0) return "late";
   if (!has("opened")) return "wait";
   if (!has("awarded")) return "award";

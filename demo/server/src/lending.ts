@@ -71,6 +71,11 @@ export class Lending {
     return this.#db.prepare("INSERT INTO top_ups VALUES (?, ?) ON CONFLICT DO NOTHING").run(hashOf(token), company).changes === 1;
   }
 
+  /** Lets a company ask again in this loan, when nothing was sent to it. */
+  forgetTopUp(token: string, company: string): void {
+    this.#db.prepare("DELETE FROM top_ups WHERE token_hash = ? AND company = ?").run(hashOf(token), company);
+  }
+
   #current(): { tokenHash: string; until: number } | null {
     const row = this.#db.prepare("SELECT token_hash, started, seen FROM loan").get();
     if (!row) return null;

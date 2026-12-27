@@ -27,7 +27,12 @@ describe("where the tour stands", () => {
   });
 
   it("does not start a quote that cannot get in on time", () => {
-    expect(stand(created, 49_000)).toBe("late");
+    expect(stand(created, 71_000)).toBe("quote");
+    expect(stand(created, 69_000)).toBe("late");
+    const alone = [...created, fact("quoted", one)];
+    expect(stand(alone, 71_000)).toBe("quote");
+    // The app itself takes no quote with less than a minute left
+    expect(stand(alone, 69_000)).toBe("wait");
     expect(stand(created, -1)).toBe("late");
     expect(stand([...created, fact("opened")], -40_000)).toBe("late");
   });

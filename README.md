@@ -32,7 +32,7 @@ RFQ 8 went through every step on Testnet on December 26, 2026. We played every p
 
 To see one happen, open the [guided demo](https://demo.terna.wipdev.xyz) and choose **Run live demo**. It runs a new purchase in
 about five minutes, with no wallet, and tries to cheat three times so you can see the contract refuse. It plays every
-part with test companies, the auditor's included.
+part with test companies, and the demo's own server signs as the auditor.
 
 ## An example
 

@@ -109,6 +109,10 @@ To see that it works, open `https://demo.your-domain.com` and choose **Run live 
 says that your purchase is paid and audited. If the demo does not start, `docker compose logs demo` names the key that is
 missing or wrong. The rest of Terna keeps running.
 
+Whoever takes the demo gets the keys of its companies, so anyone could leave one unusable. To replace it, empty its line in
+`demo/.env` on your computer and run `pnpm setup:demo` again. If it is a supplier, approve the new one. Then copy the file
+to the server and run `docker compose up -d --force-recreate demo`.
+
 ## If accounts stop opening
 
 If companies can no longer open accounts, the server's own Testnet account may have run out of XLM. This gives it a new

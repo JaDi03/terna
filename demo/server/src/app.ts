@@ -23,7 +23,8 @@ export interface DemoServices {
 
 const PER_DAY = {
   runs: { client: 12, total: 400 },
-  topUps: { total: 20 },
+  // A tour asks for three at most
+  topUps: { client: 6, total: 20 },
   reads: { client: 1000 },
   signatures: { client: 40, total: 200 },
 };
@@ -105,12 +106,30 @@ export function createDemo({ set, lending, limits, desk, treasury, clientAddress
     if (!company) return invalid(c);
     const token = tokenOf(c);
     if (!lending.holds(token)) return expired(c);
-    if (!limits.take({ topUps: PER_DAY.topUps.total })) return spent(c);
-    if (!lending.topUp(token, company.id)) {
+    if (!mayRead(c)) return spent(c);
+    const mine = `topUps/client/${clientAddress(c)}`;
+    if (!limits.take({ [mine]: PER_DAY.topUps.client, topUps: PER_DAY.topUps.total })) return spent(c);
+    const uncount = () => {
+      limits.giveBack(mine);
       limits.giveBack("topUps");
+    };
+    if (!lending.topUp(token, company.id)) {
+      uncount();
       return c.json({ status: "already" });
     }
-    return c.json(await treasury.send(company.account, TOP_UP[company.role]));
+    const nothingSent = () => {
+      uncount();
+      lending.forgetTopUp(token, company.id);
+    };
+    try {
+      const result = await treasury.send(company.account, TOP_UP[company.role]);
+      // Without an answer it may still arrive: only what surely was not sent can be asked for again
+      if (result.status === "ready" || result.status === "refused") nothingSent();
+      return c.json(result);
+    } catch (error) {
+      nothingSent();
+      throw error;
+    }
   });
 
   app.get("/demo/audits", async (c) => (mayRead(c) ? send(c, await latest()) : spent(c)));

@@ -2,6 +2,7 @@ import { companyId, deriveCompanyKeys, formatUsdc, openBids, parseUsdc, readReco
 import { network, reader, server } from "@terna/web/chain.ts";
 import type { PoolState } from "@terna/web/session/pool.ts";
 import { topUp, type BorrowedCompany } from "./api.ts";
+import { BALANCE_MS, openPrivateBalance } from "./balance.ts";
 import { attempt, REFUSALS, type Cheat, type Target } from "./cheats.ts";
 import { element, field, invite, pause, press, show, Stuck, text, type, waitFor } from "./drive.ts";
 import { suppliersWith, type Fact, type Step } from "./progress.ts";
@@ -24,8 +25,6 @@ const PRICES = ["3", "3.5"];
 const OPEN_MS = 130_000;
 const MINUTE_MS = 60_000;
 const PAGE_MS = 30_000;
-/** The first time in a browser, the balance has to read the pool's history. */
-const BALANCE_MS = 150_000;
 const STELLAR_MS = 150_000;
 const READ_MS = 3000;
 
@@ -33,6 +32,7 @@ const READ_MS = 3000;
 export interface Hands {
   session: () => CompanyKeys | null;
   pool: () => PoolState;
+  reopenPool: () => Promise<void>;
   start: (secret: Uint8Array<ArrayBuffer>, name: string) => Promise<void>;
   signOut: () => void;
   audit: (token: string | null) => void;
@@ -81,13 +81,9 @@ export async function signIn(hands: Hands, { id, name, recoveryKey }: BorrowedCo
 }
 
 /** The company's private balance, once it is open. */
-async function openBalance(hands: Hands, { name }: BorrowedCompany): Promise<Extract<PoolState, { state: "ready" }>> {
+function openBalance(hands: Hands, { name }: BorrowedCompany): Promise<Extract<PoolState, { state: "ready" }>> {
   if (hands.pool().state !== "ready") hands.say(`Opening the balance of ${name}`);
-  return waitFor(() => {
-    const pool = hands.pool();
-    if (pool.state === "failed" || pool.state === "in-use") throw new Stuck();
-    return pool.state === "ready" && pool;
-  }, BALANCE_MS);
+  return openPrivateBalance(hands.pool, hands.reopenPool);
 }
 
 /** Waits for the private balance, and adds test USDC when it holds less than `needed`. */
@@ -176,6 +172,8 @@ async function quote(hands: Hands, run: Run, path: string, facts: Fact[]): Promi
 
 async function decide(hands: Hands, run: Run, path: string, label: RegExp, done: RegExp, saying: string): Promise<void> {
   await signIn(hands, buyerOf(run));
+  // The page only draws the button over an open balance
+  await openBalance(hands, buyerOf(run));
   if (location.pathname !== path) await open(hands, path);
   hands.say(saying);
   await press(label, BALANCE_MS);
@@ -200,6 +198,7 @@ async function deposits(hands: Hands, run: Run, path: string, facts: Fact[]): Pr
   for (const supplier of suppliersOf(run)) {
     if (!waiting.includes(supplier.id)) continue;
     await signIn(hands, supplier);
+    await openBalance(hands, supplier);
     await open(hands, path);
     hands.say(`${supplier.name} takes its deposit back`);
     await press(/^Get .* back$/, BALANCE_MS);

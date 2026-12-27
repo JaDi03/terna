@@ -84,7 +84,9 @@ is the lowest and within the buyer's maximum. It can also prove that no quote fi
 
 ## Who signs as the auditor
 
-An independent auditor, a person or an organization, with its own key, and never Terna. The auditor loads one
+An independent auditor, a person or an organization, with its own key, and never Terna. The exception is our deployment on
+Testnet, where we hold the auditor's keys: the server of the [guided demo](server.md#add-the-guided-demo) signs the audits
+of the demo's RFQs with them, and refuses any other RFQ. In the app, the auditor loads one
 file on the Auditor page, `auditor.json`, with the view key that reads quotes and payments and the key that
 signs. Both stay in that page: the browser reads the RFQ from the chain again, signs only if the answer is
 still the one on screen, and sends Terna's server the signature, which pays the network fee

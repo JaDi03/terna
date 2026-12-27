@@ -165,25 +165,6 @@ export function Tour() {
     );
   }
 
-  if (lost && !run.over) {
-    return (
-      <Bar
-        title="Your turn is over"
-        nodes={null}
-        actions={
-          <button type="button" className="tour__button" onClick={() => void leave()}>
-            Back to the start
-          </button>
-        }
-      >
-        <p>The tour lends its companies for up to 30 minutes, and takes them back when its page stays closed for three. What you did is still on Stellar.</p>
-      </Bar>
-    );
-  }
-
-  const invited = run.companies.filter(({ role }) => role === "supplier").length;
-  const nodes = flowOf(facts, stand, invited, run.tried, test?.cheat);
-  const passed = ALL_TESTS.filter((cheat) => run.tried[cheat] === "passed").length;
   // In another tab: the page below is where the purchase goes on
   const see = EXAMPLE && (
     <a className="tour__link" href={EXAMPLE.path} target="_blank" rel="noreferrer">
@@ -191,6 +172,28 @@ export function Tour() {
     </a>
   );
 
+  if (lost && !run.over) {
+    return (
+      <Bar
+        title="Your turn is over"
+        nodes={null}
+        actions={
+          <>
+            <button type="button" className="tour__button" onClick={() => void leave()}>
+              Back to the start
+            </button>
+            {see}
+          </>
+        }
+      >
+        <p>The demo lends its companies for up to 30 minutes, and takes them back after three with nobody using them. What you did is still on Stellar.</p>
+      </Bar>
+    );
+  }
+
+  const invited = run.companies.filter(({ role }) => role === "supplier").length;
+  const nodes = flowOf(facts, stand, invited, run.tried, test?.cheat);
+  const passed = ALL_TESTS.filter((cheat) => run.tried[cheat] === "passed").length;
   if (run.over) {
     return (
       <Bar
@@ -274,7 +277,7 @@ export function Tour() {
           <TestLine {...test} />
         </p>
       ) : (
-        <p className="tour__line">
+        <p className={stand === "audit" ? "tour__line tour__line--always" : "tour__line"}>
           {asks ? "The page was reloaded, so nothing goes on until you say so. Your purchase is where you left it." : words.line}
           {stand === "create" && !run.auto && " It is already filled in: change the text if you like."}
         </p>

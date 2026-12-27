@@ -11,7 +11,7 @@ import { borrow, giveBack, renew } from "./api.ts";
 import type { Cheat } from "./cheats.ts";
 import { useDemoAuditor } from "./demo-auditor.ts";
 import { PageProblem, pause, Stuck } from "./drive.ts";
-import { readFacts, standOf, type Fact, type Stand, type Step } from "./progress.ts";
+import { readFacts, standOf, suppliersWith, type Fact, type Stand, type Step } from "./progress.ts";
 import type { TestResult } from "./flow.ts";
 import { savedRun, saveRun, stopsAtReload, type Run } from "./run.ts";
 import { clearTurn, holdTurn, rememberTurn } from "./turn.ts";
@@ -47,7 +47,7 @@ interface Doing {
 /** The tour under way: where it stands, what it is doing and how to move it. */
 export function useTour() {
   const { session, start, end } = useSession();
-  const { pool } = usePool();
+  const { pool, refresh } = usePool();
   const audit = useDemoAuditor();
   const navigate = useNavigate();
   const [run, setRun] = useState<Run | null>(savedRun);
@@ -62,14 +62,15 @@ export function useTour() {
   const [lost, setLost] = useState(false);
   const [now, setNow] = useState(Date.now);
 
-  const live = useRef({ session, pool });
+  const live = useRef({ session, pool, refresh });
   useEffect(() => {
-    live.current = { session, pool };
+    live.current = { session, pool, refresh };
   });
   const hands = useMemo<Hands>(
     () => ({
       session: () => live.current.session,
       pool: () => live.current.pool,
+      reopenPool: () => live.current.refresh(),
       start,
       signOut: end,
       audit,
@@ -94,6 +95,8 @@ export function useTour() {
   const look = useCallback(async ({ rfq, since, companies }: Run): Promise<Fact[]> => {
     if (!rfq) return [];
     const found = await readFacts(network, rfq.id, suppliersOf({ companies }).map(({ id }) => id), new Date(since));
+    // Asked before the person moved on to another RFQ
+    if (kept.current?.rfq?.id !== rfq.id) return found;
     // A node a little behind does not take back what another one already said
     setFacts((last) => (found.length >= last.length ? found : last));
     return found;
@@ -117,10 +120,15 @@ export function useTour() {
   // Its own buttons are not the only way: the person may use the ones on the page
   useEffect(() => {
     if (!run?.rfq) return;
-    const read = () => void look(run).catch(() => undefined);
-    read();
-    if (run.over) return;
+    const read = () =>
+      void look(run).then(
+        () => {
+          if (run.over) clearInterval(timer);
+        },
+        () => undefined,
+      );
     const timer = setInterval(read, LOOK_MS);
+    read();
     return () => {
       clearInterval(timer);
     };
@@ -129,8 +137,10 @@ export function useTour() {
   const token = run && !run.over ? run.token : null;
   const underWay = token !== null;
   useEffect(() => (underWay ? holdTurn() : undefined), [underWay]);
+  /** Nobody may be there: the companies go to the next person in a few minutes, unless this one goes on. */
+  const resting = run !== null && run.auto && (paused || problem !== "" || stand === "late" || stand === "ended") && !working;
   useEffect(() => {
-    if (token === null) return;
+    if (token === null || resting) return;
     const keep = () =>
       void renew(token).then(
         (ours) => {
@@ -143,7 +153,7 @@ export function useTour() {
     return () => {
       clearInterval(timer);
     };
-  }, [token]);
+  }, [token, resting]);
 
   // The end: the public page, with nobody signed in, and the companies free for the next person
   useEffect(() => {
@@ -198,8 +208,9 @@ export function useTour() {
       rememberTurn(loan.token);
       const next: Run = { ...loan, since: Date.now() - 60_000, before: null, rfq: null, auto, tried: {}, over: false };
       for (const { id } of loan.companies) markRecoverySaved(id);
-      update(next);
+      // Before the tour is saved: if Terna's server does not answer, the next try starts from here again
       await introduce(suppliersOf(next));
+      update(next);
       const buyer = buyerOf(next);
       await start(await readRecoveryKey(buyer.recoveryKey), buyer.name);
       void navigate("/rfqs/new");
@@ -227,7 +238,8 @@ export function useTour() {
     if (!current) return;
     const before = await look(current);
     if (step !== "create" && standOf(current.rfq, before, suppliers, Date.now()) !== step) return;
-    if (current.rfq && step === "award") await attempt("higher", current.rfq.id);
+    // With a single quote there is no higher one to award to
+    if (current.rfq && step === "award" && suppliersWith(before, "quoted").length > 1) await attempt("higher", current.rfq.id);
     if (current.rfq && step === "pay") await attempt("less", current.rfq.id);
     await perform(step, hands, current, before);
     hands.say("Reading the result from the contract");
@@ -315,6 +327,8 @@ export function useTour() {
   const leave = async () => {
     if (run && !run.over) await Promise.race([giveBack(run.token).catch(() => undefined), pause(LEAVE_MS)]);
     end();
+    // A step that ends right now has nothing left to save
+    kept.current = null;
     saveRun(null);
     // A new page: whatever step was under way ends with this one
     location.assign("/");
