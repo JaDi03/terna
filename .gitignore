@@ -23,6 +23,7 @@ coverage/
 
 # server database
 apps/server/data/
+demo/server/data/
 
 # logs
 *.log

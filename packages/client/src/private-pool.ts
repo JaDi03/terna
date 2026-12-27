@@ -179,7 +179,7 @@ export function notesToPay(notes: Note[], amount: bigint, earlier: EarlierProof 
  * USDC the account received on Stellar, or null while it cannot receive any. It asks for the entry
  * itself: the RPC client's own balance lookup calls any failure "not found".
  */
-export async function usdcBalance(caller: ContractCaller, network: Network, account: string): Promise<bigint | null> {
+export async function usdcBalance(caller: { rpc: Pick<rpc.Server, "getLedgerEntries"> }, network: Network, account: string): Promise<bigint | null> {
   const asset = new Asset(network.usdc.code, network.usdc.issuer).toTrustLineXdrObject();
   const accountId = Keypair.fromPublicKey(account).xdrAccountId();
   const { entries } = await caller.rpc.getLedgerEntries(xdr.LedgerKey.trustline(new xdr.LedgerKeyTrustLine({ accountId, asset })));

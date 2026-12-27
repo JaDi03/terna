@@ -9,4 +9,5 @@
 **/.env.*
 !.env.example
 apps/server/data
+demo/server/data
 circuits/*/build

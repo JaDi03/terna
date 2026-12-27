@@ -1,5 +1,4 @@
 import { mkdirSync } from "node:fs";
-import { getConnInfo } from "@hono/node-server/conninfo";
 import { serve } from "@hono/node-server";
 import { ChannelsClient } from "@openzeppelin/relayer-plugin-channels";
 import { Keypair } from "@stellar/stellar-sdk";
@@ -9,7 +8,7 @@ import { createApp } from "./app.ts";
 import { EventArchive } from "./archive.ts";
 import { cached } from "./cached.ts";
 import { within } from "./chain.ts";
-import { clientKey } from "./client-key.ts";
+import { clientAddress } from "./client-key.ts";
 import { Closer } from "./closer.ts";
 import { bootnodeAt } from "./history.ts";
 import { DailyLimits } from "./limits.ts";
@@ -55,11 +54,7 @@ const app = createApp({
   latestLedger: cached(async () => (await chain.getLatestLedger()).sequence, 5_000),
   hasBids: async (id) => (await reader.rfq(id)).bidCount > 0,
   history: process.env.BOOTNODE_URL ? bootnodeAt(process.env.BOOTNODE_URL) : null,
-  clientAddress: (c) => {
-    // Only a proxy of ours may say who the client is; it adds its own entry last
-    const forwarded = process.env.TRUST_PROXY === "1" ? c.req.header("x-forwarded-for")?.split(",").at(-1) : undefined;
-    return clientKey(forwarded?.trim() ?? getConnInfo(c).remote.address ?? "unknown");
-  },
+  clientAddress,
 });
 
 serve({ fetch: app.fetch, hostname: process.env.HOST ?? "127.0.0.1", port: Number(process.env.PORT ?? 8787) }, (info) => {

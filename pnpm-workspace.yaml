@@ -2,6 +2,7 @@ packages:
   - "apps/*"
   - "packages/*"
   - "circuits/*"
+  - "demo/*"
 overrides:
   # one Vite for the app and the tests
   vite: 8.4.4

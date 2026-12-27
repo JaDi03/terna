@@ -13,6 +13,7 @@ pnpm typecheck
 pnpm test:client
 pnpm test:server
 pnpm test:web
+pnpm test:demo
 pnpm build
 ```
 
