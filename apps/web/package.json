@@ -5,6 +5,9 @@
   "description": "Terna's web app.",
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

@@ -3,6 +3,7 @@ export { auditorEncryptionSeed } from "./auditor-key.ts";
 export { AuditorKeyError, auditorKeys, auditorKeysFromFile, AuditSigner, type AuditAnswer, type AuditorKeyProblem, type AuditorKeys, type SigningKeys } from "./audit-signer.ts";
 export { readDecision, rulingMessage, type AuditedBid, type AuditResult, type Decision, type Finding, type FindingKind, type Verdict } from "./audit.ts";
 export { anchorMessage, auditFromChain, type AuditFiles, type FullAudit } from "./audit-report.ts";
+export { eventsSince } from "./events.ts";
 export { type PoolPayment } from "./pool-view.ts";
 export { findStrays, strayMessage, type SignedStray, type Stray } from "./stray.ts";
 export { findCollusion, readPrices, type AlertKind, type CollusionAlert, type PricedRfq } from "./collusion.ts";

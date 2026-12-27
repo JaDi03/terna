@@ -21,7 +21,7 @@
     "test:client": "pnpm --filter @terna/client test",
     "test:server": "pnpm --filter @terna/server test",
     "test:web": "pnpm --filter @terna/web test",
-    "test:demo": "pnpm --filter @terna/demo-server test",
+    "test:demo": "pnpm --filter \"./demo/*\" test",
     "test:scripts": "bash scripts/deploy-pool.test.sh && bash scripts/deploy-rfq.test.sh",
     "test:circuits": "pnpm --filter @terna/award-circuit test",
     "test:contracts": "cargo test --workspace --locked"

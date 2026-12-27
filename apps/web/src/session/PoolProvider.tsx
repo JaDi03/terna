@@ -31,7 +31,8 @@ export function PoolProvider({ children }: { children: ReactNode }) {
     const timer = setTimeout(() => void current.start(), 0);
     return () => {
       clearTimeout(timer);
-      void current.stop();
+      // The SDK complains when it is still reading; its database is free by then
+      void current.stop().catch(() => undefined);
       open.current = null;
       setPool({ state: "signed-out" });
     };
