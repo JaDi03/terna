@@ -28,7 +28,15 @@ it("gives language models the deployed contracts, commands that exist and links 
   expect(new Set(text.match(/\bC[A-Z2-7]{55}\b/g))).toEqual(new Set([rfq.contractId, award_verifier, pool, token]));
   const labels = { "Purchase contract": rfq.contractId, "Verifier of the award proof": award_verifier, "Private USDC pool": pool, "USDC on Testnet": token };
   for (const [label, id] of Object.entries(labels)) expect(text).toMatch(new RegExp(`^- ${label}.*: \`${id}\`$`, "m"));
-  expect(text.match(/\b[0-9a-f]{64}\b/g)).toEqual([rfq.wasmSha256]);
+  // The other hashes are transactions, inside their links
+  expect(text.match(/(?<!\/tx\/)\b[0-9a-f]{64}\b/g)).toEqual([rfq.wasmSha256]);
+
+  // The version published in Stellar Registry is the one of the crate
+  const [, name = "", version = ""] = /name = "(.+)"\r?\nversion = "(.+)"/.exec(read("contracts/terna-rfq/Cargo.toml")) ?? [];
+  const readme = read("README.md");
+  expect(text).toContain(`\`unverified/${name}\`, version \`${version}\``);
+  expect(readme).toContain(`\`unverified/${name}\` ${version} `);
+  for (const page of [text, readme]) expect(page).toContain("the build is not attested");
 
   const { scripts } = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
   const commands = [...text.matchAll(/^pnpm (?!install)(\S+)$/gm)].map(([, name]) => name);

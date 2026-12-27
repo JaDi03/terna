@@ -8,6 +8,7 @@ Terna runs on Stellar Testnet only and has had no external audit. Its code is MI
 
 - Purchase contract, `terna-rfq`: `CB7S2GK5ARHMCRCGTEHWT5Q7LBDQG37PBYTUDQOBMZWZQMQZSRDPUGBD`
 - SHA-256 of its Wasm: `c8500535b921aa4baaba7ff3558fe90da5b86a0d525631007c0932e89ec036b5`
+- In Stellar Registry, that contract and that Wasm are `unverified/terna-rfq`, version `0.1.0`: [published](https://stellar.expert/explorer/testnet/tx/5368dc4a956a8f66cc361eac2082671789a6bbd1094e8c56b8c41204af0298ef), [registered](https://stellar.expert/explorer/testnet/tx/404aa298e73c1f6a6be3b01f9f2f0a324251c06e697d3a3900db0ab76441448f). It is the unverified channel, which has no reviewer, and the build is not attested.
 - Verifier of the award proof: `CBUL2JGJDHWJU4LDZWM5TVR65QC75TYIKFF47UXZ2V5CDEBEIKTEMLZT`
 - Private USDC pool, Stellar Private Payments by Nethermind: `CDTSA5Z3EW7Y35OJ2HIJT4PU2M2ICKWQXYJEBQQQMJGCCGHHOFD7KOLB`
 - USDC on Testnet, by Circle: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`

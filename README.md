@@ -154,6 +154,9 @@ Chrome on Windows 10. To see that it works:
 To check our deployment without a browser, run `pnpm verify` after `pnpm install`. It needs no account and ends with
 `All 14 checks passed.`
 
+For agents and reviewers, [`llms.txt`](https://terna.wipdev.xyz/llms.txt) ([its file](apps/web/public/llms.txt)) sums up the
+contracts, the crates and the test commands.
+
 To run the guided demo instead, stop `pnpm dev`, run `pnpm demo` and open http://localhost:5174. It borrows our test
 companies, so it needs no passkey.
 
@@ -164,7 +167,10 @@ yourself, [deploy your own contracts](docs/deploy.md).
 
 The whole purchase is built: create it, quote, open, award, pay, return the deposits and audit. The contracts are on
 Testnet, with their IDs in [`rfq.json`](deployments/testnet/rfq.json) and
-[`spp-deployments.json`](deployments/testnet/spp-deployments.json). The buyer can also seal a maximum
+[`spp-deployments.json`](deployments/testnet/spp-deployments.json). The purchase contract is also in Stellar Registry as
+`unverified/terna-rfq` 0.1.0 ([published](https://stellar.expert/explorer/testnet/tx/5368dc4a956a8f66cc361eac2082671789a6bbd1094e8c56b8c41204af0298ef),
+[registered](https://stellar.expert/explorer/testnet/tx/404aa298e73c1f6a6be3b01f9f2f0a324251c06e697d3a3900db0ab76441448f)):
+that channel has no reviewer, and the build is not attested. The buyer can also seal a maximum
 price that suppliers never see, or cancel the purchase. Less visible, but also working:
 
 - **Two nodes have to agree** before a price is sealed, a quote is marked invalid, the winner is paid or the auditor signs.
