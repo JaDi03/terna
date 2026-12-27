@@ -1,7 +1,7 @@
-# Terna's public entry: HTTPS with an automatic certificate for TERNA_DOMAIN.
-{$TERNA_DOMAIN} {
+# What every address of Terna serves. It takes the folder of its web app.
+(terna) {
 	encode zstd gzip
-	root * /srv
+	root * {args[0]}
 
 	header {
 		Strict-Transport-Security "max-age=31536000"
@@ -41,3 +41,10 @@
 		file_server
 	}
 }
+
+# Terna's public entry: HTTPS with an automatic certificate for TERNA_DOMAIN.
+{$TERNA_DOMAIN} {
+	import terna /srv
+}
+
+import sites/*.caddy

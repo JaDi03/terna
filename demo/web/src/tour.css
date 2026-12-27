@@ -1,0 +1,354 @@
+/* On top of the app and in its inverse, so nobody takes it for a part of the page */
+.tour {
+  /* Something really failed, and a check that came out right */
+  --failed: #ff9d8f;
+  --passed: #7fd6a4;
+
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px 48px;
+  align-items: start;
+  margin: 0 -24px;
+  padding: 18px 24px;
+  background: var(--ink);
+  /* To both edges of a screen wider than the app */
+  box-shadow: 0 0 0 100vmax var(--ink);
+  clip-path: inset(0 -100vmax);
+  color: var(--surface);
+}
+
+.tour--over {
+  position: static;
+}
+
+.tour h2 {
+  font-size: 24px;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.tour p {
+  max-width: 84ch;
+  margin: 6px 0 0;
+}
+
+.tour a:not(.tour__link) {
+  color: inherit;
+}
+
+.tour :focus-visible {
+  outline-color: var(--surface);
+}
+
+.tour .tour__problem:empty {
+  display: none;
+}
+
+.tour .tour__problem,
+.test--failed,
+.flow__test--failed {
+  color: var(--failed);
+}
+
+.test--passed,
+.flow__test--passed {
+  color: var(--passed);
+}
+
+.test {
+  font-weight: 500;
+}
+
+.tour .tour__label {
+  margin: 0 0 4px;
+  color: var(--shade);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+
+.tour .tour__plan {
+  max-width: none;
+}
+
+.tour__plan span {
+  display: block;
+}
+
+.tour__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.tour__button {
+  min-height: 48px;
+  padding: 0 26px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  /* On black, a shadow only shows if it is light */
+  box-shadow: 0 2px 12px rgb(255 255 255 / 22%);
+  color: var(--ink);
+  font: 500 16px var(--sans);
+  cursor: pointer;
+  transition:
+    box-shadow 140ms ease,
+    transform 140ms ease;
+}
+
+.tour__button:hover:not(:disabled) {
+  box-shadow: 0 5px 20px rgb(255 255 255 / 38%);
+  transform: translateY(-2px);
+}
+
+.tour__button:active:not(:disabled) {
+  transform: none;
+}
+
+.tour button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.tour__links {
+  display: flex;
+  gap: 20px;
+}
+
+.tour__link {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--shade);
+  font: 400 14px/32px var(--sans);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.tour .tour__status {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  min-width: 340px;
+  margin: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.tour__details {
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+.tour__details summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.tour__details ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The purchase as a line with six marks: to come, under way, done */
+.flow {
+  grid-column: 1 / -1;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.flow__nodes {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flow__node {
+  position: relative;
+  padding: 20px 8px 0 0;
+  color: #a8a8a8;
+}
+
+.flow__node::before,
+.flow__node::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  content: "";
+}
+
+.flow__node::before {
+  top: 5px;
+  right: 0;
+  height: 2px;
+  background: #5c5c5c;
+}
+
+.flow__node::after {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #8a8a8a;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.flow__node--done,
+.flow__node--working {
+  color: var(--surface);
+}
+
+.flow__node--done::before,
+.flow__node--working::before,
+.flow__node--done::after {
+  background: var(--surface);
+}
+
+.flow__node--done::after,
+.flow__node--working::after {
+  border-color: var(--surface);
+}
+
+.flow__node--working::before,
+.flow__node--working::after {
+  animation: flow-pulse 1.4s ease-in-out infinite;
+}
+
+.flow__node:last-child::before {
+  display: none;
+}
+
+.flow__name,
+.flow__node .flow__test {
+  display: block;
+}
+
+.flow__test {
+  font-size: 13px;
+}
+
+.flow__name {
+  font-weight: 500;
+}
+
+.flow__said {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tour .flow__now {
+  display: none;
+}
+
+@keyframes flow-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flow__node--working::before {
+    background: repeating-linear-gradient(90deg, var(--surface) 0 6px, transparent 6px 10px);
+  }
+
+  .flow__node--working::before,
+  .flow__node--working::after {
+    animation: none;
+  }
+
+  .tour__button:hover:not(:disabled) {
+    transform: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .tour {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin: 0 -16px;
+    padding: 14px 16px;
+  }
+
+  .tour--start {
+    position: static;
+  }
+
+  .tour--start .flow {
+    order: 0;
+  }
+
+  .tour h2 {
+    font-size: 20px;
+  }
+
+  .tour p {
+    font-size: 14px;
+  }
+
+  /* The diagram's line says where it stands: the page below keeps the room */
+  .tour--auto .tour__line:not(.tour__line--always),
+  .tour--auto .tour__details {
+    display: none;
+  }
+
+  .tour__actions {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 16px;
+  }
+
+  .tour .tour__status {
+    flex: 1 0 100%;
+    justify-content: space-between;
+    min-width: 0;
+  }
+
+  .flow {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    order: -1;
+  }
+
+  .flow__nodes {
+    grid-template-columns: repeat(5, 18px) 12px;
+  }
+
+  .flow__node {
+    height: 12px;
+    padding: 0;
+  }
+
+  .flow__text {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .tour .flow__now {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    margin: 0;
+  }
+}

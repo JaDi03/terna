@@ -8,5 +8,7 @@
 **/.env
 **/.env.*
 !.env.example
+**/auditor.json
 apps/server/data
+demo/server/data
 circuits/*/build

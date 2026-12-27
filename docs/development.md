@@ -5,7 +5,25 @@
 The server's own two keys stay in `.env`, and what it keeps in `apps/server/data`. If Testnet was reset or that account
 ran out of XLM, empty `SPONSOR_SECRET` in `.env` and run `pnpm setup:testnet` again.
 
-To check the code, run these. Each one has to end without errors:
+## The guided demo
+
+`pnpm demo` opens the app with the guided demo on http://localhost:5174, next to Terna's server on port 8787. Stop `pnpm dev`
+first: both use that server. The demo's code is in `demo/`, and nothing in `apps/` or `packages/` loads it. Its test
+companies and the auditor's signature come from our public demo, which lends them to one visitor at a time.
+
+A contract of your own needs its own demo server. Fill in `demo/.env` with `pnpm setup:demo`,
+[approve both suppliers](deploy.md#approve-suppliers), and set `DEMO_MODE=1` and the path of your `auditor.json` in
+`AUDITOR_FILE`. Then leave this running in another terminal:
+
+```bash
+pnpm --filter @terna/demo-server start
+```
+
+`pnpm demo` looks for it on port 8788. To use one at another address, set the variable `DEMO_URL` in the terminal first.
+
+## Check the code
+
+Run these. Each one has to end without errors:
 
 ```bash
 pnpm lint
@@ -13,7 +31,9 @@ pnpm typecheck
 pnpm test:client
 pnpm test:server
 pnpm test:web
+pnpm test:demo
 pnpm build
+pnpm build:demo
 ```
 
 The tests use simulated companies and a simulated chain. The library's seal quotes with the real drand network, so they

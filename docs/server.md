@@ -71,6 +71,50 @@ docker compose up -d --build
 docker image prune -f   # removes the images of the previous version
 ```
 
+## Add the guided demo
+
+The demo is Terna's own app with a bar on top that runs a whole purchase by itself. It needs a second domain, three test
+companies that it lends to one visitor at a time, and the `auditor.json` of your contract, because it signs the audits of
+its own RFQs. It only runs on Testnet, and without the steps below none of it runs on your server.
+
+It needs a contract that [you deployed](deploy.md): only whoever deployed the one in this repository has its auditor's file.
+
+On your computer, in your clone:
+
+1. `pnpm setup:demo` creates the companies and an account with test USDC, and keeps their keys in `demo/.env`. It prints
+   the ID and the name of the two suppliers.
+2. [Approve both suppliers](deploy.md#approve-suppliers) with those IDs and names.
+
+On the server:
+
+1. Copy `demo/.env` to the same place in the clone there, and `auditor.json` to a folder outside the clone. The demo reads
+   both as user 1000, so give them to that user and to nobody else:
+
+   ```bash
+   sudo chown 1000 demo/.env /path/to/auditor.json
+   sudo chmod 600 demo/.env /path/to/auditor.json
+   ```
+
+2. Point the second domain to the server, and add three lines to the `.env` with your first domain:
+
+   ```bash
+   COMPOSE_FILE=compose.yaml:demo/compose.yaml
+   DEMO_DOMAIN=demo.your-domain.com
+   DEMO_AUDITOR_FILE=/path/to/auditor.json
+   ```
+
+3. Run `docker compose up -d --build`.
+
+To see that it works, open `https://demo.your-domain.com` and choose **Run live demo**. About five minutes later the bar
+says that your purchase is paid and audited. If the demo does not start, `docker compose logs demo` names the key that is
+missing or wrong. The rest of Terna keeps running.
+
+Whoever takes the demo gets the keys of its companies, so anyone could leave one unusable. To replace it, empty its line in
+`demo/.env` on your computer and run `pnpm setup:demo` again. If it is a supplier, approve the new one. Then copy the file
+to the server and run `docker compose up -d --force-recreate demo`.
+
+## If accounts stop opening
+
 If companies can no longer open accounts, the server's own Testnet account may have run out of XLM. This gives it a new
 one, with the rest of its data as it was:
 

@@ -5,6 +5,12 @@
   "description": "Opens sponsored accounts and pays the network fees, so companies need no wallet or XLM.",
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./body": "./src/body.ts",
+    "./cached": "./src/cached.ts",
+    "./client-key": "./src/client-key.ts",
+    "./limits": "./src/limits.ts"
+  },
   "scripts": {
     "dev": "node --env-file-if-exists=../../.env --watch src/main.ts",
     "start": "node --env-file-if-exists=../../.env src/main.ts",

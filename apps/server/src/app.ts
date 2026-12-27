@@ -6,6 +6,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
+import { fields, matches } from "./body.ts";
 import type { History } from "./history.ts";
 import type { DailyLimits } from "./limits.ts";
 import { isAuditorCall, signedCall, type Lane, type Relay, type SignedCall } from "./relay.ts";
@@ -50,15 +51,6 @@ const HEX_32 = /^[0-9a-f]{64}$/;
 const HEX_64 = /^[0-9a-f]{128}$/;
 const UNITS = /^(0|[1-9][0-9]{0,77})$/;
 
-/** The body as an object holding exactly these keys, or null. */
-async function fields<K extends string>(c: Context, keys: readonly K[]): Promise<Record<K, unknown> | null> {
-  const body: unknown = await c.req.json().catch(() => null);
-  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
-  const given = Object.keys(body);
-  return given.length === keys.length && keys.every((key) => given.includes(key)) ? (body as Record<K, unknown>) : null;
-}
-
-const matches = (value: unknown, pattern: RegExp): value is string => typeof value === "string" && pattern.test(value);
 const isAccount = (value: unknown): value is string =>
   typeof value === "string" && StrKey.isValidEd25519PublicKey(value);
 

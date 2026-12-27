@@ -1,0 +1,36 @@
+# Adds the guided demo to Terna on a server, at its own domain. How to turn it on: docs/server.md
+services:
+  web:
+    build:
+      target: web-with-demo
+    environment:
+      DEMO_DOMAIN: ${DEMO_DOMAIN:?set it in .env}
+
+  demo:
+    restart: unless-stopped
+    init: true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    build:
+      context: .
+      target: demo
+    environment:
+      TERNA_URL: http://server:8787
+    volumes:
+      - demo_data:/data
+    secrets:
+      - demo_env
+      - demo_auditor
+
+# Files, so that no key shows in the image or in the container's settings
+secrets:
+  demo_env:
+    file: ./demo/.env
+  demo_auditor:
+    file: ${DEMO_AUDITOR_FILE:?set it in .env}
+
+volumes:
+  demo_data:

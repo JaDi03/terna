@@ -10,7 +10,7 @@ exact amount. No price is ever public.
 Two building blocks we created make this possible: a [private payment that a contract can demand](#committed-shielded-payment)
 and a [proof that the lowest quote won](#zk-award-proof).
 
-*Running on Stellar Testnet.* [Live app](https://terna.wipdev.xyz) · [How to run](#how-to-run) · [Private balances](#private-balances) · [Who sees what](#who-sees-what) ·
+*Running on Stellar Testnet.* [Guided demo](https://demo.terna.wipdev.xyz) · [Live app](https://terna.wipdev.xyz) · [How to run](#how-to-run) · [Private balances](#private-balances) · [Who sees what](#who-sees-what) ·
 [What happens if someone cheats](#what-happens-if-someone-cheats) · [Limits](#limits)
 
 ## A real purchase
@@ -29,6 +29,10 @@ RFQ 8 went through every step on Testnet on December 26, 2026. We played every p
 | East is paid exactly what it quoted | [Paid](https://stellar.expert/explorer/testnet/tx/47792da5c8abb86135af481f67b99d521d23783b29d3e95c3141fd3019634a93) |
 | Both suppliers get their security deposit back | [East](https://stellar.expert/explorer/testnet/tx/75805484749fa00874696c4302fe4ad4b002bf6c63d14c70eff81880ade6c7ab), [West](https://stellar.expert/explorer/testnet/tx/47b24aee396601e1f9530bb2e367ce728c24721550af6a1af6a4351929e60b1d) |
 | The auditor signs its verdict, `PASS`, and the hash of its record stays on Stellar | [Audited](https://stellar.expert/explorer/testnet/tx/702076f0953517ab2b1f76f553bade6beb778736e733b5a927886ff8d26c3ad8) |
+
+To see one happen, open the [guided demo](https://demo.terna.wipdev.xyz) and choose **Run live demo**. It runs a new purchase in
+about five minutes, with no wallet, and tries to cheat three times so you can see the contract refuse. It plays every
+part with test companies, and the demo's own server signs as the auditor.
 
 ## An example
 
@@ -133,6 +137,9 @@ Chrome on Windows 10. To see that it works:
    is the same every time you sign in with that passkey.
 3. Under it you see **Apply as a supplier**. It only appears when both the server and the contract answer.
 
+To run the guided demo instead, stop `pnpm dev`, run `pnpm demo` and open http://localhost:5174. It borrows our test
+companies, so it needs no passkey.
+
 A new supplier has to be approved by the admin of the contract, and only the auditor can open an audit. To do both
 yourself, [deploy your own contracts](docs/deploy.md).
 
@@ -167,6 +174,7 @@ price that suppliers never see, or cancel the purchase.
 apps/web         the web app
 apps/server      opens accounts, pays fees, closes purchases on time
 packages/client  reads and writes purchases on Stellar
+demo             the guided demo, apart from the app
 contracts        the purchase contract and the two crates
 circuits         the award proof
 ```

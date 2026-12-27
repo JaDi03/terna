@@ -18,3 +18,16 @@ CMD ["sh", "-c", "node scripts/setup-testnet.ts && exec node --env-file=$ENV_FIL
 FROM caddy:2.11.9-alpine AS web
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/apps/web/dist /srv
+
+# The guided demo, only for whoever adds demo/compose.yaml
+FROM build AS demo-build
+RUN pnpm build:demo
+
+FROM web AS web-with-demo
+COPY demo/Caddyfile /etc/caddy/sites/demo.caddy
+COPY --from=demo-build /app/demo/web/dist /srv-demo
+
+FROM server AS demo
+WORKDIR /app/demo/server
+ENV DEMO_MODE=1 AUDITOR_FILE=/run/secrets/demo_auditor
+CMD ["node", "--env-file=/run/secrets/demo_env", "src/main.ts"]

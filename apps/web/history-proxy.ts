@@ -1,7 +1,17 @@
 import type { ProxyOptions } from "vite";
 
 const PATH = "^/bootnode/$";
-const FORWARDED = new Set(["host", "connection", "content-type", "content-length", "transfer-encoding"]);
+const FORWARDED = ["host", "connection", "content-type", "content-length", "transfer-encoding"];
+
+/** Sends another server only what it needs. Browsers share the cookies of localhost between every project on the computer. */
+export const forwardOnly = (...more: string[]): NonNullable<ProxyOptions["configure"]> => {
+  const names = new Set([...FORWARDED, ...more]);
+  return (proxy) => {
+    proxy.on("proxyReq", (request) => {
+      for (const name of request.getHeaderNames()) if (!names.has(name)) request.removeHeader(name);
+    });
+  };
+};
 
 /** Lets the development server ask Terna's public server for the pool's old history, if it keeps the one of this pool. */
 export function historyProxy(bootnode: { server: string; pool: string }, pool: string): Record<string, ProxyOptions> {
@@ -14,12 +24,7 @@ export function historyProxy(bootnode: { server: string; pool: string }, pool: s
       target: bootnode.server,
       changeOrigin: true,
       proxyTimeout: 20_000,
-      configure: (proxy) => {
-        proxy.on("proxyReq", (request) => {
-          // Browsers share the cookies of localhost between every project on the computer
-          for (const name of request.getHeaderNames()) if (!FORWARDED.has(name)) request.removeHeader(name);
-        });
-      },
+      configure: forwardOnly(),
     },
   };
 }
