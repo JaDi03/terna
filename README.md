@@ -11,7 +11,7 @@ Two building blocks we created make this possible: a [private payment that a con
 and a [proof that the lowest quote won](#zk-award-proof).
 
 [![CI](https://github.com/JaDi03/terna/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JaDi03/terna/actions/workflows/ci.yml)
-*Running on Stellar Testnet.* [Guided demo](https://demo.terna.wipdev.xyz) · [Live app](https://terna.wipdev.xyz) · [How to run](#how-to-run) · [Private balances](#private-balances) · [Who sees what](#who-sees-what) ·
+*Running on Stellar Testnet.* [Demo video](https://youtu.be/FvZurjRlPBY) · [Guided demo](https://demo.terna.wipdev.xyz) · [Live app](https://terna.wipdev.xyz) · [How to run](#how-to-run) · [Private balances](#private-balances) · [Who sees what](#who-sees-what) ·
 [What happens if someone cheats](#what-happens-if-someone-cheats) · [Limits](#limits)
 
 ## Who it is for
@@ -49,6 +49,12 @@ which shows who quoted and who won, with every price sealed:
 
 Open **Paid** and you see no public USDC move, no amount and no deposit address: only a one-time account of the buyer, and
 the ones that pay the fee. Open **Awarded** and you see the call to the contract that checks the Groth16 proof.
+
+Contracts:
+
+- [Purchase contract](https://stellar.expert/explorer/testnet/contract/CB7S2GK5ARHMCRCGTEHWT5Q7LBDQG37PBYTUDQOBMZWZQMQZSRDPUGBD), `unverified/terna-rfq` 0.1.0 in Stellar Registry
+- [Award proof verifier](https://stellar.expert/explorer/testnet/contract/CBUL2JGJDHWJU4LDZWM5TVR65QC75TYIKFF47UXZ2V5CDEBEIKTEMLZT)
+- [Private USDC pool](https://stellar.expert/explorer/testnet/contract/CDTSA5Z3EW7Y35OJ2HIJT4PU2M2ICKWQXYJEBQQQMJGCCGHHOFD7KOLB), by Nethermind
 
 To check it yourself, open [the audit record of RFQ 8](https://terna.wipdev.xyz/verify?rfq=8): the page compares the file
 with the hash the auditor signed, and says if one letter changed. Or run `pnpm verify` in a clone of this repository. It
@@ -186,12 +192,12 @@ yourself, [deploy your own contracts](docs/deploy.md).
 
 ## What works today
 
-The whole purchase is built: create it, quote, open, award, pay, return the deposits and audit. The contracts are on
-Testnet, with their IDs in [`rfq.json`](deployments/testnet/rfq.json) and
-[`spp-deployments.json`](deployments/testnet/spp-deployments.json). The purchase contract is also in Stellar Registry as
-`unverified/terna-rfq` 0.1.0 ([published](https://stellar.expert/explorer/testnet/tx/5368dc4a956a8f66cc361eac2082671789a6bbd1094e8c56b8c41204af0298ef),
-[registered](https://stellar.expert/explorer/testnet/tx/404aa298e73c1f6a6be3b01f9f2f0a324251c06e697d3a3900db0ab76441448f)):
-that channel has no reviewer, and the build is not attested. You can still check it: `stellar contract build --package terna-rfq`,
+The whole purchase is built: create it, quote, open, award, pay, return the deposits and audit. The [contracts](#a-real-purchase) are on
+Testnet, and [`rfq.json`](deployments/testnet/rfq.json) and [`spp-deployments.json`](deployments/testnet/spp-deployments.json)
+have their IDs. The Stellar Registry entry of the purchase contract
+([published](https://stellar.expert/explorer/testnet/tx/5368dc4a956a8f66cc361eac2082671789a6bbd1094e8c56b8c41204af0298ef),
+[registered](https://stellar.expert/explorer/testnet/tx/404aa298e73c1f6a6be3b01f9f2f0a324251c06e697d3a3900db0ab76441448f))
+is in the channel with no reviewer, and the build is not attested. You can still check it: `stellar contract build --package terna-rfq`,
 with [Stellar CLI 30.1.0](docs/development.md#the-contracts), gives the deployed Wasm byte for byte (SHA-256 `c8500535…`).
 
 The buyer can also seal a maximum price that suppliers never see, or cancel the purchase. Less visible, but also working:
