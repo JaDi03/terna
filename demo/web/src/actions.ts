@@ -4,7 +4,7 @@ import type { PoolState } from "@terna/web/session/pool.ts";
 import { topUp, type BorrowedCompany } from "./api.ts";
 import { BALANCE_MS, openPrivateBalance } from "./balance.ts";
 import { attempt, REFUSALS, type Cheat, type Target } from "./cheats.ts";
-import { element, field, invite, pause, press, show, Stuck, text, type, waitFor } from "./drive.ts";
+import { element, field, invite, link, pause, press, show, Stuck, text, type, waitFor } from "./drive.ts";
 import { suppliersWith, type Fact, type Step } from "./progress.ts";
 import type { Run } from "./run.ts";
 import { testName } from "./words.ts";
@@ -50,8 +50,8 @@ export const suppliersOf = ({ companies }: Pick<Run, "companies">): BorrowedComp
 const units = (amount: string) => parseUsdc(amount) ?? 0n;
 
 /** Opens a page from scratch, so nothing of an earlier try is left on it. */
-async function open(hands: Hands, path: string): Promise<void> {
-  if (location.pathname + location.search === path) {
+export async function open(hands: Hands, path: string): Promise<void> {
+  if (location.pathname === path.split("?")[0]) {
     hands.go("/rfqs");
     await pause(50);
   }
@@ -204,6 +204,24 @@ async function deposits(hands: Hands, run: Run, path: string, facts: Fact[]): Pr
     await press(/^Get .* back$/, BALANCE_MS);
     await waitFor(text(/USDC is (back )?in your private balance/), STELLAR_MS);
   }
+}
+
+/** The winner of the RFQ `id` makes its payment receipt, and the page anyone can use checks it. */
+export async function receipt(hands: Hands, companies: BorrowedCompany[], id: number, onOpen: () => void): Promise<void> {
+  const { winner } = await reader.rfq(id);
+  const company = companies.find((one) => one.id === winner);
+  if (!company) throw new Stuck();
+  await signIn(hands, company);
+  await openBalance(hands, company);
+  onOpen();
+  await open(hands, `/rfqs/${String(id)}`);
+  hands.say(`${company.name} proves what it was paid`);
+  await press(/^Download payment receipt$/, BALANCE_MS);
+  await waitFor(text(/Receipt downloaded\./), STELLAR_MS);
+  hands.say("Checking the receipt as anyone can");
+  (await waitFor(link(/^Preview how a bank or auditor sees it$/), PAGE_MS)).click();
+  // The page starts with much more than the answer
+  show(await waitFor(element(".verdict"), STELLAR_MS));
 }
 
 /** The buyer's quotes, open to it, and what an attempt needs of them. */

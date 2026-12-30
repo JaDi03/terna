@@ -29,6 +29,9 @@ export const field = (name: string) => (): HTMLInputElement | HTMLTextAreaElemen
 export const button = (label: RegExp) => (): HTMLButtonElement | null =>
   all<HTMLButtonElement>("button").find((one) => label.test(one.textContent.trim()) && !one.matches(":disabled")) ?? null;
 
+export const link = (label: RegExp) => (): HTMLAnchorElement | null =>
+  all<HTMLAnchorElement>("a").find((one) => label.test(one.textContent.trim())) ?? null;
+
 export const text = (pattern: RegExp) => (): boolean => pattern.test(document.querySelector("main")?.textContent ?? "");
 
 export const element = (selector: string) => (): Element | null => all(selector)[0] ?? null;

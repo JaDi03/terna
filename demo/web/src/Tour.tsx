@@ -1,6 +1,6 @@
 import { network, transactionUrl } from "@terna/web/chain.ts";
 import type { ReactNode } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import example from "../../../deployments/testnet/example.json" with { type: "json" };
 import { REFUSALS, type Cheat } from "./cheats.ts";
 import { Flow } from "./Flow.tsx";
@@ -10,7 +10,7 @@ import { useTour } from "./useTour.ts";
 import { AGAIN, FACTS, testName, TESTS, WORDS } from "./words.ts";
 
 /** A finished purchase, with its transactions as the contract announced them. Public nodes forget events in days. */
-const EXAMPLE = example.contract === network.rfqContract ? { ...example, facts: example.facts as Fact[], path: `/rfqs/${String(example.rfq)}`, name: `RFQ ${String(example.rfq)}` } : null;
+const EXAMPLE = example.contract === network.rfqContract ? { ...example, facts: example.facts as Fact[], path: `/rfqs/${String(example.rfq)}`, receiptPath: `/verify?receipt=${String(example.receipt)}`, name: `RFQ ${String(example.rfq)}` } : null;
 
 const clock = (ms: number) => {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
@@ -113,8 +113,9 @@ const Problem = ({ children }: { children: string }) => (
 );
 
 export function Tour() {
-  const { run, facts, stand, doing, test, problem, busy, lost, paused, now, left, begin, resume, act, another, leave } = useTour();
+  const { run, facts, stand, doing, test, problem, busy, lost, paused, now, left, begin, resume, act, another, showReceipt, receiptShown, leave } = useTour();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   if (!run) {
     const see = busy && EXAMPLE && (
@@ -199,7 +200,13 @@ export function Tour() {
   const invited = run.companies.filter(({ role }) => role === "supplier").length;
   const nodes = flowOf(facts, stand, invited, run.tried, test?.cheat);
   const passed = ALL_TESTS.filter((cheat) => run.tried[cheat] === "passed").length;
+  const status = (what: string, ms: number) => (
+    <p className="tour__status" role="status">
+      <span>{what}</span> <span aria-hidden="true">{clock(ms)}</span>
+    </p>
+  );
   if (run.over) {
+    const checked = receiptShown && pathname === "/verify" && !doing;
     return (
       <Bar
         title="Your purchase is paid and audited"
@@ -207,19 +214,33 @@ export function Tour() {
         nodes={nodes}
         actions={
           <>
-            <button type="button" className="tour__button" onClick={() => void leave()}>
-              Finish the tour
-            </button>
-            <Home />
+            {doing ? (
+              status(doing.what, now - doing.since)
+            ) : checked && !problem ? null : (
+              <button type="button" className="tour__button" onClick={() => void showReceipt(EXAMPLE?.receiptPath ?? null)}>
+                Check the winner's receipt
+              </button>
+            )}
+            <span className="tour__links">
+              <button type="button" className="tour__link" onClick={() => void leave()}>
+                Finish the tour
+              </button>
+              <Home />
+            </span>
           </>
         }
       >
-        <p>Below is what everyone else sees: who took part and who won, with no price.</p>
+        <p>
+          {checked
+            ? "Below is the page where a bank or an accountant checks the receipt a winner gives them. It proves the amount paid for that RFQ, and nothing else."
+            : "Below is what everyone else sees: who took part and who won, with no price. The winner can still prove what it was paid, with a receipt that it downloads and anyone can check."}
+        </p>
         <p className={passed === ALL_TESTS.length ? "test--passed" : undefined}>
           {passed === ALL_TESTS.length && "✓ "}
           {passed} of {ALL_TESTS.length} security tests passed{passed === ALL_TESTS.length && ": the contract blocked every attempt to cheat"}.
         </p>
         <Transactions facts={facts} suppliers={run.companies} tried={run.tried} />
+        <Problem>{problem}</Problem>
       </Bar>
     );
   }
@@ -227,11 +248,6 @@ export function Tour() {
   const again = stand === "late" || stand === "ended";
   const asks = paused && !again;
   const words = again ? AGAIN[stand] : WORDS[stand === "done" ? "deposits" : stand];
-  const status = (what: string, ms: number) => (
-    <p className="tour__status" role="status">
-      <span>{what}</span> <span aria-hidden="true">{clock(ms)}</span>
-    </p>
-  );
   let main: ReactNode = null;
   if (asks) {
     main = (

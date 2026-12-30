@@ -29,6 +29,10 @@ export function savedRun(): Run | null {
 /** Whether a tour found after a reload has to ask before it goes on. Step by step, every step asks already. */
 export const stopsAtReload = (run: Run | null): boolean => run !== null && run.auto && !run.over;
 
+/** Whether `company` is still signed in with keys the tour already gave back: a reload cut its last step. */
+export const isStray = (run: Run | null, company: string | null): boolean =>
+  run !== null && run.over && run.companies.some(({ id }) => id === company);
+
 export function saveRun(run: Run | null): void {
   if (run) sessionStorage.setItem(KEY, JSON.stringify(run));
   else sessionStorage.removeItem(KEY);
