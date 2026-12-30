@@ -28,7 +28,8 @@ export type RecordCheck =
   | { state: "changed"; rfq: number; hash: string; signed: string }
   | { state: "authentic"; confidential: boolean; hash: string; record: AuditRecord };
 
-function parse(file: Uint8Array): Record<string, unknown> | null {
+/** The JSON object in `file`, or null. */
+export function parseFile(file: Uint8Array): Record<string, unknown> | null {
   try {
     const value: unknown = JSON.parse(new TextDecoder().decode(file));
     return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
@@ -46,7 +47,7 @@ export async function checkRecord(
   { nodes }: { nodes: Pick<RfqReader, "anchored">[] },
   file: Uint8Array<ArrayBuffer>,
 ): Promise<RecordCheck> {
-  const content = parse(file);
+  const content = parseFile(file);
   const confidential = content?.format === REPORT_FORMAT;
   if (!content || (!confidential && content.format !== RECORD_FORMAT)) return { state: "not-a-record" };
   if (content.contract !== network.rfqContract || content.network !== network.passphrase) return { state: "other-contract" };

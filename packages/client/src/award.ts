@@ -65,7 +65,7 @@ export function awardInputs(
 
 const bytes = (hex: string) => xdr.ScVal.scvBytes(fromHex(hex));
 
-function proofArg(proof: Uint8Array<ArrayBuffer>): xdr.ScVal {
+export function proofArg(proof: Uint8Array<ArrayBuffer>): xdr.ScVal {
   const part = (from: number, to: number) => xdr.ScVal.scvBytes(proof.slice(from, to));
   return nativeToScVal({ a: part(0, 64), b: part(64, 192), c: part(192, 256) }, { type: { a: ["symbol"], b: ["symbol"], c: ["symbol"] } });
 }
