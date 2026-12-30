@@ -35,10 +35,29 @@ certified.
 
 ## Checking an audit record
 
-Anyone with a public record, or the confidential report, can choose it on the **Verify an audit record** page. The browser
+Anyone with a public record, or the confidential report, can choose it on the **Verify a record or a receipt** page. The browser
 computes the file's SHA-256 and compares it with the one the contract keeps, which two nodes have to agree on. The contract
 only accepts that hash with the auditor's signature, so the same hash means the same file, byte for byte. The file is not
 uploaded. The contract keeps the last pair of hashes, so a record the auditor replaced no longer matches.
+
+## Payment receipts
+
+The winner of a paid RFQ can download a receipt from its page and give it to a bank, an accountant or an auditor. It is a JSON
+file with the RFQ, the supplier's ID, the amount, a proof and a signature. The same **Verify a record or a receipt** page checks
+it, without an account:
+
+- The contract has to say that the RFQ is paid, and that this supplier won it.
+- The signature has to be the winner's. The buyer and the auditor know the price too, so without it they could make a receipt.
+- The proof has to show that the winning quote is for exactly that amount. It is a proof of the award circuit with that quote
+  alone and the amount as both its minimum and its maximum, and it is checked with the key of the
+  [award verifier](#the-award-proof).
+
+Two nodes have to agree on what the contract says. The browser checks the signature and the proof itself, so no node learns the
+amount. A file with one digit changed, or with anything added to it, does not verify.
+
+The receipt leaves out the winner's key in the pool and the blinding of its quote, so it does not help to find its other
+payments. It does show the exact amount, which is also what the buyer paid. Whoever gets the file can pass it on, and there is
+no way to withdraw it. A withdrawal from the pool is public, so one of that same amount could be matched with the receipt.
 
 ## Why two nodes
 
@@ -70,7 +89,7 @@ checked before it is used. If the service that sends the transactions is down, T
    auditor's signed ruling: the buyer gets it if the mark was right, the supplier if it was false or
    if there is no ruling 14 days after the close time.
 
-No price is ever public. The contract cannot tell whether an envelope marked invalid really was; the
+No price is public unless the winner shares its own. The contract cannot tell whether an envelope marked invalid really was; the
 auditor opens the same envelopes. The quote of a supplier the operator removes from the list before the
 award does not count either, and the award event names that supplier. A false mark never costs the supplier its deposit, but the award made
 with it stands, and the auditor reports it.

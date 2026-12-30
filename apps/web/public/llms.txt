@@ -88,6 +88,7 @@ pnpm demo
 - [Guided demo](https://demo.terna.wipdev.xyz): runs a new purchase in about five minutes and tries to cheat three times. The demo's own server signs as the auditor.
 - [RFQ 8](https://terna.wipdev.xyz/rfqs/8): a finished purchase, with every transaction and its award proof.
 - [Verify an audit record](https://terna.wipdev.xyz/verify?rfq=8): compares the record of RFQ 8 with the hash the auditor signed.
+- [Verify a payment receipt](https://terna.wipdev.xyz/verify?receipt=28): checks a sample receipt of RFQ 28 in the browser, with the key of the award proof verifier. It proves the exact amount the winner was paid, and shows no other price or balance.
 
 ## Docs
 

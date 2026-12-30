@@ -5,7 +5,7 @@
 Terna runs purchases between companies on Stellar. Suppliers send sealed quotes that nobody can open before the deadline,
 not even the buyer. The contract only lets the lowest quote win, among those the buyer did not mark as invalid, and an
 auditor checks every mark. The winner is paid from one private USDC balance to another, and the contract only accepts the
-exact amount. No price is ever public.
+exact amount. No price is public unless the winner shares its own.
 
 Two building blocks we created make this possible: a [private payment that a contract can demand](#committed-shielded-payment)
 and a [proof that the lowest quote won](#zk-award-proof).
@@ -166,6 +166,11 @@ pnpm setup:testnet   # once: creates .env with a funded Testnet account and a fr
 pnpm dev             # the web app on http://localhost:5173 and its server on port 8787
 ```
 
+The server needs two environment variables, and `pnpm setup:testnet` writes both in `.env`: `SPONSOR_SECRET`, the Testnet
+account that opens the accounts of the companies, and `CHANNELS_API_KEY`, for the relayer that pays the fees.
+[`.env.example`](.env.example) also has the optional ones (`HOST`, `PORT`, `DATA_DIR`, `TRUST_PROXY`) and those of
+[a server with its own domain](docs/server.md), such as `TERNA_DOMAIN`.
+
 Open http://localhost:5173. Signing in needs a browser whose passkeys can keep a secret (WebAuthn PRF); it was tested in
 Chrome on Windows 10. To see that it works:
 
@@ -207,6 +212,11 @@ The buyer can also seal a maximum price that suppliers never see, or cancel the 
 - **One-time accounts.** A company acts in each purchase from a new account with 0 XLM. Terna opens it and pays its fees.
 - **A recovery key** opens the same balance if the passkey is lost, also from a copy of Terna on your computer. Once the pool
   is more than about 7 days old, that copy needs its older history, which today [comes from our server](docs/recovery.md).
+- **A payment receipt.** The winner can give a bank or an accountant a file that proves what it was paid for one RFQ, and
+  anyone can [check it](https://terna.wipdev.xyz/verify?receipt=28). It does not show its balance: [how it works](docs/how-it-works.md#payment-receipts).
+
+  ![The receipt of RFQ 28, a purchase of the guided demo, verified: 3.00 USDC paid to Tour Supplier 1, with a link to the payment](docs/images/payment-receipt.png)
+
 - **Signs of collusion.** The auditor's page points out patterns in the latest purchases, such as two equal prices or
   suppliers that take turns to win. They are reasons to ask, not proof.
 - **The demo stays apart.** Nothing in `apps/` or `packages/` loads `demo/`, and a test checks it.
@@ -214,12 +224,17 @@ The buyer can also seal a maximum price that suppliers never see, or cancel the 
 ## Limits
 
 - Testnet only. There has been no external audit, and the proof keys come from a small ceremony of ours.
+- For testing: the USDC is Testnet USDC, the companies of RFQ 8 and of the guided demo are ours, and we hold the auditor's keys
+  of this deployment. With [your own contracts](docs/deploy.md), you choose the auditor.
+- Not built: a screen to approve suppliers, which the admin does [with the Stellar CLI](docs/deploy.md#approve-suppliers), and
+  a way to bring USDC from other networks.
 - The auditor can read every payment in the pool, so choosing who holds that key matters.
 - The contract makes the payment exact, but it cannot force the buyer to pay. An unpaid award stays visible on Stellar.
 - A browser that opens a private balance for the first time, or after a week or more, needs the pool's old history, and so
   does the audit of a purchase older than that. The public network nodes keep it for about 7 days. [On a server](docs/server.md)
-  Terna keeps its own copy, and the audit page says when it relies on it. On your computer, `pnpm dev` asks Terna's public
-  server for it.
+  Terna keeps its own copy, already in use on our public server, and the audit page says when it relies on it. On your
+  computer, `pnpm dev` asks that server for it.
+- A payment receipt shows the exact amount to anyone who gets the file, and it cannot be taken back.
 - Up to 10 suppliers per purchase, the size of the award circuit today. From 1 to 10,000 USDC per quote: the smallest and the
   largest deposit that our Testnet pool accepts, which the purchase contract copies.
 

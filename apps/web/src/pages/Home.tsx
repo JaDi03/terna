@@ -31,8 +31,8 @@ export function Home() {
         <div>
           <h1>Honest tenders, with proof.</h1>
           <p className="lead">
-            Terna runs sealed-bid purchases on Stellar. No price is ever public. The contract only lets the lowest
-            quote win, among those the buyer did not mark invalid, and an auditor checks every mark.
+            Terna runs sealed-bid purchases on Stellar. No price is public unless the winner shares its own. The contract
+            only lets the lowest quote win, among those the buyer did not mark invalid, and an auditor checks every mark.
           </p>
           <div className="actions">
             {demo && (

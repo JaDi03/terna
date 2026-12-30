@@ -3,6 +3,7 @@ import {
   BidError,
   CreateError,
   PoolError,
+  ReceiptError,
   ServerError,
   SettleError,
   WitnessError,
@@ -11,6 +12,7 @@ import {
   type BidProblem,
   type CreateProblem,
   type PoolProblem,
+  type ReceiptProblem,
   type ServerProblem,
   type SettleProblem,
   type WithdrawProblem,
@@ -78,6 +80,12 @@ const WITHDRAW: Record<WithdrawProblem, string> = {
   unconfirmed: "Stellar has not confirmed the withdrawal yet. Reload this page in two minutes, before you try again.",
 };
 
+const RECEIPT: Record<ReceiptProblem, string> = {
+  "not-paid": "The contract has no payment to your company for this RFQ, so there is no receipt to give.",
+  "cannot-open": "Your quote could not be opened on this device, so its receipt cannot be made here.",
+  rejected: "The receipt did not pass its own check, so it was not saved. Try again.",
+};
+
 export function explain(error: unknown): string {
   if (error instanceof CreateError) return CREATE[error.problem];
   if (error instanceof BidError) return BID[error.problem];
@@ -85,6 +93,7 @@ export function explain(error: unknown): string {
   if (error instanceof SettleError) return SETTLE[error.problem];
   if (error instanceof WithdrawError) return WITHDRAW[error.problem];
   if (error instanceof PoolError) return POOL[error.problem];
+  if (error instanceof ReceiptError) return RECEIPT[error.problem];
   if (error instanceof ServerError) return SERVER[error.problem];
   if (error instanceof WitnessError) {
     return "Terna checks this with two Stellar nodes, and they did not agree or the second one did not answer. Nothing was sent. Reload the page and try again.";

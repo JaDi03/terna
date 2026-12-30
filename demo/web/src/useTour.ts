@@ -1,4 +1,4 @@
-import { readRecoveryKey, ServerError } from "@terna/client";
+import { companyId, readRecoveryKey, ServerError } from "@terna/client";
 import { network, reader } from "@terna/web/chain.ts";
 import { usePool } from "@terna/web/session/pool.ts";
 import { markRecoverySaved } from "@terna/web/session/recovery.ts";
@@ -6,14 +6,14 @@ import { useSession } from "@terna/web/session/session.ts";
 import { explain } from "@terna/web/ui/problems.ts";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { buyerOf, cheat, draft, findRfq, introduce, perform, signIn, suppliersOf, type Hands } from "./actions.ts";
+import { buyerOf, cheat, draft, findRfq, introduce, open, perform, receipt, signIn, suppliersOf, type Hands } from "./actions.ts";
 import { borrow, giveBack, renew } from "./api.ts";
 import type { Cheat } from "./cheats.ts";
 import { useDemoAuditor } from "./demo-auditor.ts";
 import { PageProblem, pause, Stuck } from "./drive.ts";
 import { readFacts, standOf, suppliersWith, type Fact, type Stand, type Step } from "./progress.ts";
 import type { TestResult } from "./flow.ts";
-import { savedRun, saveRun, stopsAtReload, type Run } from "./run.ts";
+import { isStray, savedRun, saveRun, stopsAtReload, type Run } from "./run.ts";
 import { clearTurn, holdTurn, rememberTurn } from "./turn.ts";
 import { testName } from "./words.ts";
 
@@ -61,6 +61,8 @@ export function useTour() {
   const [busy, setBusy] = useState(false);
   const [lost, setLost] = useState(false);
   const [now, setNow] = useState(Date.now);
+  /** A receipt is on the page that checks it, brought there by the tour. */
+  const [receiptShown, setReceiptShown] = useState(false);
 
   const live = useRef({ session, pool, refresh });
   useEffect(() => {
@@ -165,6 +167,15 @@ export function useTour() {
     void giveBack(run.token).catch(() => undefined);
     update({ ...run, over: true });
   }, [stand, working, run, end, audit, navigate, update]);
+
+  /** The companies borrowed again for the receipt, until they are given back. */
+  const lent = useRef<string | null>(null);
+  const stray = !working && isStray(run, session && companyId(session));
+  useEffect(() => {
+    if (!stray) return;
+    end();
+    void clearTurn().catch(() => undefined);
+  }, [stray, end]);
 
   /** Makes a security test, once per RFQ. The purchase goes on whatever comes out of it. */
   const attempt = async (which: Cheat, id: number) => {
@@ -324,8 +335,48 @@ export function useTour() {
     void signIn(hands, buyerOf(run)).then(() => navigate("/rfqs/new"));
   };
 
+  /**
+   * At the end, the winner's receipt. Its balance is open again for it, so the companies are borrowed again: two
+   * people with them at once could spend the same notes. While someone else has them, `sample` is checked instead.
+   */
+  const showReceipt = async (sample: string | null) => {
+    if (!run?.over || !run.rfq || doing) return;
+    setProblem("");
+    setDoing({ stand: "done", what: "Asking for the winner's keys", since: Date.now() });
+    setReceiptShown(false);
+    let release: (() => void) | null = null;
+    try {
+      const loan = (await clearTurn()) ? await borrow() : null;
+      if (!loan) {
+        // At the top of the page, where the tour says why it is not the receipt of this purchase
+        setProblem(`Someone else is using the demo's companies now${sample === null ? ". Try again in a few minutes." : ", so below is a sample receipt, of an earlier purchase."}`);
+        if (sample === null) return;
+        await open(hands, sample);
+        setReceiptShown(true);
+        return;
+      }
+      lent.current = loan.token;
+      rememberTurn(loan.token);
+      release = holdTurn();
+      const { companies } = loan;
+      await receipt(hands, companies, run.rfq.id, () => void renew(loan.token).catch(() => undefined));
+      setReceiptShown(true);
+    } catch (error) {
+      console.error("tour, receipt:", error);
+      // The page of the winner closes with its session, and what it said goes with it
+      setProblem(error instanceof ServerError ? explain(error) : "The receipt could not be made or checked this time. Your purchase is paid either way. Try again.");
+    } finally {
+      end();
+      release?.();
+      if (lent.current !== null) void giveBack(lent.current).catch(() => undefined);
+      lent.current = null;
+      setDoing(null);
+    }
+  };
+
   const leave = async () => {
-    if (run && !run.over) await Promise.race([giveBack(run.token).catch(() => undefined), pause(LEAVE_MS)]);
+    const token = run && !run.over ? run.token : lent.current;
+    if (token !== null) await Promise.race([giveBack(token).catch(() => undefined), pause(LEAVE_MS)]);
     end();
     // A step that ends right now has nothing left to save
     kept.current = null;
@@ -334,5 +385,5 @@ export function useTour() {
     location.assign("/");
   };
 
-  return { run, facts, stand, doing, test, problem, busy, lost, paused, now, left, begin, resume, act, another, leave };
+  return { run, facts, stand, doing, test, problem, busy, lost, paused, now, left, begin, resume, act, another, showReceipt, receiptShown, leave };
 }
