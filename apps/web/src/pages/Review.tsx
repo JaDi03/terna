@@ -27,6 +27,7 @@ import { explain } from "../ui/problems.ts";
 import { Stages } from "../ui/Stages.tsx";
 import { useLoad } from "../ui/useLoad.ts";
 import { CancelRfq } from "./CancelRfq.tsx";
+import { PaymentReceipt } from "./PaymentReceipt.tsx";
 import { Payment } from "./Settlement.tsx";
 
 const STAGES: Record<AwardStage, string> = {
@@ -221,15 +222,18 @@ function OwnBid({ keys, bid, bond, decision, rfq }: OwnBidProps) {
             ? "Every valid quote was above the buyer's sealed maximum budget, so nobody won. The contract checked the proof."
             : "";
   return (
-    <div className="notice">
-      <p>
-        {valid && bid.secret
-          ? `Your quote of ${formatUsdc(bid.secret.price)} USDC opened correctly.`
-          : "Your quote did not open correctly, so its deposit goes to the buyer if the auditor confirms it."}{" "}
-        {bid.standing === "removed" && rfq.winner !== bid.supplier && "Your company is no longer an approved supplier, so the quote does not count. "}
-        {outcome}
-      </p>
-    </div>
+    <>
+      <div className="notice">
+        <p>
+          {valid && bid.secret
+            ? `Your quote of ${formatUsdc(bid.secret.price)} USDC opened correctly.`
+            : "Your quote did not open correctly, so its deposit goes to the buyer if the auditor confirms it."}{" "}
+          {bid.standing === "removed" && rfq.winner !== bid.supplier && "Your company is no longer an approved supplier, so the quote does not count. "}
+          {outcome}
+        </p>
+      </div>
+      {paid && <PaymentReceipt keys={keys} rfq={rfq.id} />}
+    </>
   );
 }
 

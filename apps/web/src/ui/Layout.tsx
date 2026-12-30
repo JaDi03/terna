@@ -36,7 +36,7 @@ export function Layout() {
       </main>
       <footer className="footer">
         <span>{network.name}</span>
-        <Link to="/verify">Verify an audit record</Link>
+        <Link to="/verify">Verify a record or a receipt</Link>
         <a href={contractUrl} target="_blank" rel="noreferrer">
           View the contract on Stellar Expert
         </a>

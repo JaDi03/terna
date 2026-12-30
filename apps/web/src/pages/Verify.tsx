@@ -1,12 +1,13 @@
-import { checkRecord, WitnessError, type RecordCheck } from "@terna/client";
+import { checkReceipt, checkRecord, parseFile, RECEIPT_FORMAT, rfqHistory, WitnessError, type RecordCheck } from "@terna/client";
 import { useCallback, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { network, reader } from "../chain.ts";
-import { purchase, recordFile, recordUrl } from "../ui/example.ts";
+import { purchase, recordFile, recordUrl, sampleReceipt, sampleReceiptUrl } from "../ui/example.ts";
 import { Fact } from "../ui/Fact.tsx";
 import { Hash } from "../ui/Hash.tsx";
 import { TransactionLink } from "../ui/TransactionLink.tsx";
 import { useLoad } from "../ui/useLoad.ts";
+import { ReceiptResult, type CheckedReceipt } from "./ReceiptResult.tsx";
 
 /** Many times the largest record. A longer file is not one. */
 const MOST_BYTES = 1024 * 1024;
@@ -26,46 +27,72 @@ const PROVES = {
 
 type Read = () => Promise<Uint8Array<ArrayBuffer>>;
 
-const readExample: Read = async () => {
-  const response = await fetch(recordUrl);
-  if (!response.ok) throw new Error("the record did not load");
+const readServed = (url: string): Read => async () => {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("the file did not load");
   return new Uint8Array(await response.arrayBuffer());
 };
+
+const RECORD = { read: readServed(recordUrl), name: recordFile };
+const RECEIPT = { read: readServed(sampleReceiptUrl), name: sampleReceipt };
 
 const readChosen = (file: File): Read => async () =>
   new Uint8Array(file.size > MOST_BYTES ? new ArrayBuffer(0) : await file.arrayBuffer());
 
-/** Checks a public record or a confidential report against the hash the auditor signed. The file stays in the browser. */
+/** The receipt its winner just made and wants to see checked, handed over by its own page. */
+function readHanded(state: unknown): { read: Read; name: string } | null {
+  const { receipt, name } = (state ?? {}) as { receipt?: unknown; name?: unknown };
+  if (typeof receipt !== "string" || typeof name !== "string") return null;
+  return { read: () => Promise.resolve(new TextEncoder().encode(receipt)), name };
+}
+
+/** What the address asks to check: only the files this app serves itself. */
+function readAsked(params: URLSearchParams): { read: Read; name: string } | null {
+  if (!purchase) return null;
+  if (params.get("rfq") === String(purchase.rfq)) return RECORD;
+  return params.get("receipt") === String(purchase.receipt) ? RECEIPT : null;
+}
+
+/** Checks what the auditor signed, or what a winner says it was paid, against the contract. The file stays in the browser. */
 export function Verify() {
   const [params] = useSearchParams();
-  const asked = purchase !== null && params.get("rfq") === String(purchase.rfq);
-  const [chosen, setChosen] = useState<{ read: Read; name: string; turn: number } | null>(
-    asked ? { read: readExample, name: recordFile, turn: 0 } : null,
-  );
-  const choose = (read: Read, name: string) => {
+  const { state } = useLocation() as { state: unknown };
+  const [chosen, setChosen] = useState<{ read: Read; name: string; turn: number } | null>(() => {
+    const first = readHanded(state) ?? readAsked(params);
+    return first && { ...first, turn: 0 };
+  });
+  const choose = ({ read, name }: { read: Read; name: string }) => {
     setChosen((last) => ({ read, name, turn: (last?.turn ?? 0) + 1 }));
   };
 
   return (
     <section className="page">
-      <h1>Verify an audit record</h1>
+      <h1>Verify an audit record or payment receipt</h1>
       <p className="lead">
-        When a purchase ends, the auditor signs a public record of it, and the record's hash goes on Stellar. Choose a
-        record, and this page checks that it is the one the auditor signed, with nothing changed.
+        Check whether a purchase audit record or a supplier's payment receipt is authentic and unaltered.
       </p>
       {purchase && (
-        <div className="actions">
-          <button type="button" className="button button--primary" onClick={() => { choose(readExample, recordFile); }}>
-            Verify the record of RFQ {purchase.rfq}
-          </button>
-          <a className="button" href={recordUrl} download={recordFile}>
-            Download that record
-          </a>
-        </div>
+        <>
+          <p id="samples">Try with a sample:</p>
+          <div className="actions" role="group" aria-labelledby="samples">
+            <button type="button" className="button button--primary" onClick={() => { choose(RECORD); }}>
+              Verify the record of RFQ {purchase.rfq}
+            </button>
+            <button type="button" className="button button--primary" onClick={() => { choose(RECEIPT); }}>
+              Verify a sample payment receipt
+            </button>
+            <a className="button" href={recordUrl} download={recordFile}>
+              Download the record
+            </a>
+            <a className="button" href={sampleReceiptUrl} download={sampleReceipt}>
+              Download the receipt
+            </a>
+          </div>
+        </>
       )}
       <div className="form">
         <label>
-          {purchase ? "Or choose a file you were given" : "Choose a file you were given"}
+          Choose a file to verify
           <input
             type="file"
             accept=".json,application/json"
@@ -73,12 +100,12 @@ export function Verify() {
               const file = event.target.files?.[0];
               // Choosing the same file again must check it again
               event.target.value = "";
-              if (file) choose(readChosen(file), file.name);
+              if (file) choose({ read: readChosen(file), name: file.name });
             }}
           />
           <small>
-            A public record, or an auditor's confidential report. The file never leaves this device. To see it fail, change
-            one letter of the record you downloaded and choose it here.
+            Check an audit record or payment receipt (.json) from a supplier or auditor. Checked locally in your browser.
+            {purchase && " No file? Use the sample buttons above, or download one, change a digit and choose it here to see it fail."}
           </small>
         </label>
       </div>
@@ -87,23 +114,39 @@ export function Verify() {
   );
 }
 
+type Checking = { receipt: CheckedReceipt } | { record: RecordCheck };
+
+async function check(file: Uint8Array<ArrayBuffer>): Promise<Checking> {
+  if (parseFile(file)?.format !== RECEIPT_FORMAT) return { record: await checkRecord(network, reader, file) };
+  const receipt = await checkReceipt(network, reader, file);
+  if (receipt.state === "other-contract") return { record: receipt };
+  if (receipt.state !== "authentic") return { receipt: { check: receipt, supplier: null, payment: null } };
+  // The receipt is already checked: without these two the page only says less
+  const [supplier, history] = await Promise.all([
+    reader.supplierName(receipt.supplier).catch(() => null),
+    rfqHistory(network, receipt.rfq).catch(() => null),
+  ]);
+  const payment = history?.steps.find(({ kind }) => kind === "paid")?.transaction ?? null;
+  return { receipt: { check: receipt, supplier, payment } };
+}
+
 function Checked({ read, name }: { read: Read; name: string }) {
-  const load = useCallback(async (): Promise<RecordCheck | "disagree"> => {
+  const load = useCallback(async (): Promise<Checking | "disagree"> => {
     try {
-      return await checkRecord(network, reader, await read());
+      return await check(await read());
     } catch (error) {
       if (error instanceof WitnessError) return "disagree";
       throw error;
     }
   }, [read]);
-  const [check, reload] = useLoad(load);
+  const [checked, reload] = useLoad(load);
 
-  if (check.state === "loading") return <p className="pending">Asking two Stellar nodes about {name}…</p>;
-  if (check.state === "failed" || check.value === "disagree") {
+  if (checked.state === "loading") return <p className="pending">Verifying {name}…</p>;
+  if (checked.state === "failed" || checked.value === "disagree") {
     return (
       <div className="notice" role="alert">
         <p>
-          {check.state === "failed"
+          {checked.state === "failed"
             ? "The file could not be checked, because it could not be read or Stellar did not answer."
             : "Two Stellar nodes have to say the same, and they did not. This says nothing about the file."}
         </p>
@@ -113,22 +156,23 @@ function Checked({ read, name }: { read: Read; name: string }) {
       </div>
     );
   }
-  return <Result check={check.value} name={name} />;
+  const { value } = checked;
+  return "receipt" in value ? <ReceiptResult result={value.receipt} name={name} /> : <Result check={value.record} name={name} />;
 }
 
 export function Result({ check, name }: { check: RecordCheck; name: string }) {
   if (check.state === "not-a-record") {
     return (
       <>
-        <h2>Not an audit record</h2>
-        <p className="lead">{name} is not a file that Terna's auditor writes, or it is damaged.</p>
+        <h2>Not a record or a receipt</h2>
+        <p className="lead">{name} is not a file that Terna's auditor signs or that a winner makes, or it is damaged.</p>
       </>
     );
   }
   if (check.state === "other-contract") {
     return (
       <>
-        <h2>Record of another contract</h2>
+        <h2>File of another contract</h2>
         <p className="lead">{name} says it belongs to another contract or network, so this page cannot check it.</p>
       </>
     );
