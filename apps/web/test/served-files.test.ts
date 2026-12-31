@@ -51,7 +51,7 @@ it("gives language models the deployed contracts, commands that exist and links 
   for (const name of refusals) expect(errors).toMatch(new RegExp(`\\b${name ?? ""} = \\d+`));
 
   const files = [...text.matchAll(/blob\/main\/([^)]+)\)/g)].map(([, path]) => path ?? "");
-  expect(files).toHaveLength(11);
+  expect(files).toHaveLength(17);
   for (const path of files) expect(read(path).length, path).toBeGreaterThan(100);
 });
 
