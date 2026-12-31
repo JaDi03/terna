@@ -2,6 +2,9 @@
 
 **Honest tenders, with proof.**
 
+**Reviewing with an AI agent?** Start with [llms.txt](https://terna.wipdev.xyz/llms.txt) ([in this repo](apps/web/public/llms.txt)): the
+deployed contracts, what to try and where each part is in the code.
+
 Terna runs purchases between companies on Stellar. Suppliers send sealed quotes that nobody can open before the deadline,
 not even the buyer. The contract only lets the lowest quote win, among those the buyer did not mark as invalid, and an
 auditor checks every mark. The winner is paid from one private USDC balance to another, and the contract only accepts the
@@ -185,9 +188,6 @@ To check our deployment without a browser, run `pnpm verify` after `pnpm install
 The quick tests need no account either: `pnpm test:client`, `pnpm test:server`, `pnpm test:web` and `pnpm test:demo` take
 about a minute in all, with internet. `cargo test --workspace --locked` needs [Rust](docs/development.md#the-contracts) and took
 5 minutes the first time. [Development](docs/development.md#check-the-code) has the tests of the circuit and the scripts.
-
-For agents and reviewers, [`llms.txt`](https://terna.wipdev.xyz/llms.txt) ([its file](apps/web/public/llms.txt)) sums up the
-contracts, the crates and the test commands.
 
 To run the guided demo instead, stop `pnpm dev`, run `pnpm demo` and open http://localhost:5174. It borrows our test
 companies, so it needs no passkey.
